@@ -31,6 +31,12 @@ notarize() {
 }
 
 ditto "$source_app" "$app"
+# Unity leaves its own copyright in the Info.plist, so Get Info and About would credit Unity. Name the game instead.
+plist="$app/Contents/Info.plist"
+year=$(git -C "$scripts" log -1 --format=%cd --date=format:%Y 2>/dev/null || date +%Y)
+version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+plutil -replace NSHumanReadableCopyright -string "© $year Saltlantern" "$plist"
+plutil -replace CFBundleGetInfoString -string "Moonwick $version, © $year Saltlantern" "$plist"
 python3 "$scripts/sign_app.py" "$app" "$MAC_SIGN_IDENTITY"
 if [[ $# -gt 0 ]]; then
   ditto -c -k --keepParent "$app" "$work/game.zip"

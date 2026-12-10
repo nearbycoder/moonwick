@@ -95,7 +95,8 @@ build_linux() {
   rm -rf "$OUT/Linux"
   MW_OUT="$OUT" unity "$p" Linux64 Linux linux || return 1
   rm -rf "$OUT"/Linux/*DoNotShip
-  tar -czf "$OUT/Moonwick-Linux.tar.gz" -C "$OUT/Linux" . || return 1
+  # Everything under one Moonwick/ folder, owned by root, so `tar -xzf` neither spills files nor keeps this Mac's uid
+  tar --uid 0 --gid 0 --uname root --gname root -s ',^\.,Moonwick,' -czf "$OUT/Moonwick-Linux.tar.gz" -C "$OUT/Linux" . || return 1
 }
 
 build_android() {
@@ -110,6 +111,8 @@ build_android() {
     chmod 600 "$KEYDIR/moonwick.keystore" "$KEYDIR/keystore.pass"
   fi
   rm -rf "$OUT/Android"
+  # Unity writes the key's password into the Gradle files under this copy, so keep the copy private
+  chmod 700 "$ROOT/build/platforms/android"
   MW_OUT="$OUT" MW_KEYSTORE="$KEYDIR/moonwick.keystore" MW_KEY_ALIAS=moonwick MW_KEYSTORE_PASS="$(cat "$KEYDIR/keystore.pass")" \
     unity "$p" Android Android android || return 1
   cp -f "$OUT/Android/Moonwick.apk" "$OUT/Moonwick-Android.apk" || return 1
@@ -149,7 +152,16 @@ build_ios() {
   (cd "$work/ipa" && zip -qry -X "$OUT/Moonwick-iOS-Development.ipa" Payload) || return 1
 }
 
+artifacts() {   # the downloads a target makes
+  case "$1" in
+    mac) echo Moonwick-Mac.dmg Moonwick-Mac.zip ;;  windows) echo Moonwick-Windows.zip ;;  linux) echo Moonwick-Linux.tar.gz ;;
+    android) echo Moonwick-Android.apk ;;  ios) echo Moonwick-iOS-Development.ipa ;;
+  esac
+}
+
 echo "Moonwick ${MW_VERSION:-(version from git)} build $MW_BUILD from $COMMIT: ${targets[*]}"
+# A target that fails, or (iOS) can't sign, must not leave an older download behind under this build's name
+for t in "${targets[@]}"; do for f in $(artifacts "$t"); do rm -f "$OUT/$f"; done; done
 # Copy the project for each platform before any Unity starts, so nothing changes game/Library while it's copied.
 for t in "${targets[@]}"; do [ "$t" = mac ] || copy "$t" >/dev/null; done
 pids=()
@@ -160,11 +172,21 @@ done
 fail=0
 for pid in "${pids[@]}"; do wait "$pid" || fail=1; done
 
+line() { printf '%-30s %6s MB  sha256 %s%s\n' "$1" "$(( $(stat -f %z "$OUT/$1") / 1000000 ))" "$(shasum -a 256 "$OUT/$1" | cut -c1-64)" "${2:-}"; }
 {
   echo "Moonwick build $MW_BUILD from $COMMIT, $(date -u +%Y-%m-%dT%H:%MZ)"
-  for f in Moonwick-Mac.dmg Moonwick-Mac.zip Moonwick-Windows.zip Moonwick-Linux.tar.gz Moonwick-Android.apk Moonwick-iOS-Development.ipa; do
-    [ -f "$OUT/$f" ] && printf '%-30s %6s MB  sha256 %s\n' "$f" "$(( $(stat -f %z "$OUT/$f") / 1000000 ))" "$(shasum -a 256 "$OUT/$f" | cut -c1-64)"
+  for t in "${targets[@]}"; do for f in $(artifacts "$t"); do
+    if [ -f "$OUT/$f" ]; then line "$f"; else printf '%-30s not built (%s failed or could not sign)\n' "$f" "$t"; fi
+  done; done
+  older=()
+  for t in mac windows linux android ios; do
+    [[ " ${targets[*]} " == *" $t "* ]] && continue
+    for f in $(artifacts "$t"); do [ -f "$OUT/$f" ] && older+=("$f"); done
   done
+  if [ ${#older[@]} -gt 0 ]; then
+    echo "Not rebuilt this time (from an earlier run):"
+    for f in "${older[@]}"; do line "$f" "  made $(date -r "$OUT/$f" +%Y-%m-%dT%H:%M)"; done
+  fi
 } > "$OUT/release.txt"
 cat "$OUT/release.txt"
 exit $fail
