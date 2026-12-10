@@ -243,23 +243,43 @@ namespace MW
     }
 
     /// The old keeper, talking through the brass tube on Wick's back. Sparse: he waits between lines, never repeats one
-    /// until the rest of its group has been said, and keeps the one-off lines to once per save.
+    /// until the rest of its group has been said, never says a group's line again within 20 minutes, and keeps the
+    /// one-off lines to once per save. The tube itself (a 280 Hz highpass and a little distortion) is on his source.
     public class Keeper : MonoBehaviour
     {
         public static Keeper I;
+        public static bool Log;                                   // -mw-log-keeper: log each line; under the bot, say it silently
+        public static bool Sim;                                   // tests: run the choice of lines silently, on Clock
+        public static bool Sure;                                  // tests: ignore the chance a line is said
+        public static System.Func<float> Clock = () => Time.unscaledTime;
+        public const float Cooldown = 1200;                       // a group's line can't come round again within 20 minutes
         AudioSource src; float quiet; public string subtitle; public float subtitleUntil; public float volume = 1;
         readonly Dictionary<string, List<string>> bag = new Dictionary<string, List<string>>();
+        readonly Dictionary<string, float> lastSaid = new Dictionary<string, float>();
+        public readonly List<(float t, string group, string id, float len, float gap)> History = new List<(float, string, string, float, float)>();
         float unduckAt = -1;
         public float LineLength { get; private set; }   // seconds of the last line said
         public void ResetGap() => quiet = 0;             // tests: let the next line through
-        void Awake() { I = this; src = gameObject.AddComponent<AudioSource>(); src.playOnAwake = false; src.spatialBlend = 0; src.ignoreListenerPause = true; src.reverbZoneMix = 0; }
+        public bool Ready => Save.Data.settings.keeper != 0 && Clock() >= quiet && (In.Bot || Sim || !src.isPlaying);   // free to say something now
+        readonly List<string> fresh = new List<string>();   // reused: Say can be tried every frame, so it allocates nothing
+        void Awake()
+        {
+            I = this; Log = Log || Args.Has("-mw-log-keeper");
+            var tube = new GameObject("Keeper tube"); tube.transform.SetParent(transform, false);
+            src = tube.AddComponent<AudioSource>(); src.playOnAwake = false; src.spatialBlend = 0; src.ignoreListenerPause = true; src.reverbZoneMix = 0;
+            tube.AddComponent<AudioHighPassFilter>().cutoffFrequency = 280;
+            tube.AddComponent<AudioDistortionFilter>().distortionLevel = .12f;
+        }
         void Update() { if (unduckAt > 0 && Time.unscaledTime >= unduckAt) { unduckAt = -1; Music.I?.Duck(1); } }   // unscaled, so a pause can't leave the music ducked
 
         /// Says one line from a group (e.g. "fall_m"); `once` lines are only ever said once per climb.
         public bool Say(string group, float minGap = 14, bool once = false, float chance = 1)
         {
-            if (Save.Data.settings.keeper == 0 || In.Bot) return false;
-            if (Time.unscaledTime < quiet || src.isPlaying || Random.value > chance) return false;
+            bool silent = In.Bot || Sim;
+            if (Save.Data.settings.keeper == 0 || In.Bot && !Log && !Sim) return false;
+            float now = Clock();
+            if (now < quiet || !silent && src.isPlaying) { if (Log) Debug.Log($"MW KEEPER gap {group} ({quiet - now:0.0}s left)"); return false; }
+            if (!Sure && Random.value > chance) return false;
             string id = group;
             if (!Lines.Text.ContainsKey(group))
             {
@@ -268,18 +288,28 @@ namespace MW
                     list = new List<string>(); foreach (var k in Lines.Text.Keys) if (k.StartsWith(group + "_")) list.Add(k);
                     bag[group] = list;
                 }
-                if (list.Count == 0) return false;
-                id = list[Random.Range(0, list.Count)]; list.Remove(id);
+                // only lines that haven't been heard in the last 20 minutes; if that's none, he keeps quiet
+                fresh.Clear();
+                foreach (var k in list) if (!lastSaid.TryGetValue(k, out var t) || now - t >= Cooldown) fresh.Add(k);
+                if (fresh.Count == 0) { if (Log && list.Count > 0) Debug.Log($"MW KEEPER rested {group}"); return false; }
+                id = fresh[Random.Range(0, fresh.Count)]; list.Remove(id);
             }
-            if (once) { if (Save.Data.said.Contains(id)) return false; Save.Data.said.Add(id); }
+            else if (lastSaid.TryGetValue(id, out var last) && now - last < Cooldown) { if (Log) Debug.Log($"MW KEEPER rested {id}"); return false; }
+            if (once) { if (Save.Data.said.Contains(id)) { if (Log) Debug.Log($"MW KEEPER once {id} (said before)"); return false; } Save.Data.said.Add(id); }
             var clip = Resources.Load<AudioClip>("Voice/" + id);
             float len = clip ? clip.length : 1.2f + Lines.Text[id].Length * .055f;
+            lastSaid[id] = now; LineLength = len;
+            quiet = now + len + minGap;
+            History.Add((now, group, id, len, minGap));
+            if (Log) Debug.Log($"MW KEEPER say {group} -> {id}{(silent ? " (silent)" : "")}: {Lines.Text[id]}");
+            if (silent) return true;
             if (clip) { src.clip = clip; src.volume = volume; src.Play(); }
-            subtitle = Lines.Text[id]; subtitleUntil = Time.unscaledTime + len + .8f; LineLength = len;
-            quiet = Time.unscaledTime + len + minGap;
+            subtitle = Lines.Text[id]; subtitleUntil = Time.unscaledTime + len + .8f;
             Music.I?.Duck(.55f); unduckAt = Time.unscaledTime + len + .3f;
             return true;
         }
-        public void Hush() { src.Stop(); subtitleUntil = 0; quiet = Time.unscaledTime + 2; }
+        public void Hush() { src.Stop(); subtitleUntil = 0; quiet = Clock() + 2; }
+        /// Tests: forget what's been said this session (not the once-per-save list).
+        public void Forget() { bag.Clear(); lastSaid.Clear(); History.Clear(); quiet = 0; }
     }
 }

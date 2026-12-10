@@ -154,7 +154,7 @@ def check():
             m = re.search(r'"' + re.escape(lid) + r'"\s*[,:=]\s*"((?:[^"\\]|\\.)*)"', cs)
             if not m: bad.append(f'missing from Lines.cs: {lid}')
             elif m.group(1).replace('\\"', '"') != text: bad.append(f'different text in Lines.cs: {lid}')
-        for lid in re.findall(r'"((?:intro|resume|quit|tut|zone|beacon|fall|repeat|sea|recall|no|ember|idle|streak|end)_\w+)"', cs):
+        for lid in re.findall(r'"((?:intro|resume|quit|ragequit|tut|zone|beacon|fall|repeat|sea|recall|no|ember|idle|streak|end|caught|past|best)_\w+)"', cs):
             if lid not in LINES: bad.append(f'only in Lines.cs: {lid}')
     else:
         bad.append('Lines.cs does not exist yet (game/Assets/Scripts/Audio/Lines.cs)')

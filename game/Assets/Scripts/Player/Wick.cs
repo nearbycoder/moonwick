@@ -30,7 +30,7 @@ namespace MW
     /// Wick's movement. A CharacterController with our own physics: run, jump, Ember Puff (one boost in the air), Lantern
     /// Float (hold jump while falling, uses Heat), clambering up ledges, riding moving junk and being shoved by it.
     [DefaultExecutionOrder(0)]
-    public class Wick : MonoBehaviour
+    public partial class Wick : MonoBehaviour
     {
         public static Wick I;
         // tuning lives in Feel.Now; these two are read all over the game
