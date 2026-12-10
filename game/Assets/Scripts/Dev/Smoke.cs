@@ -67,12 +67,10 @@ namespace MW
             g.testing = true;   // no autosaves over a real climb
             while (hash == null) yield return null;
             var h = hash.Value;
-            Debug.Log($"MW FINGERPRINT exact {h.exact} cm {h.cm} hops {h.nodes - 1} pieces {h.pieces} beacons {h.beacons} embers {h.embers} assists {h.assists}");
+            Debug.Log($"MW COURSEHASH exact {h.exact} cm {h.cm} hops {h.nodes - 1} pieces {h.pieces} beacons {h.beacons} embers {h.embers} assists {h.assists}");
             Put("load_seconds", load.ToString("0.00", CultureInfo.InvariantCulture), false);
             Put("fingerprint_exact", h.exact); Put("fingerprint_cm", h.cm);
-            // Course.Fingerprint, when the save iteration has added one
-            var fp = typeof(Course).GetProperty("Fingerprint")?.GetValue(c) ?? typeof(Course).GetField("Fingerprint")?.GetValue(c);
-            if (fp != null) Put("course_fingerprint", fp.ToString());
+            Put("course_fingerprint", c.Fingerprint);   // the save's fingerprint (Course.Hash), for comparison
             Put("hops", (h.nodes - 1).ToString(), false); Put("pieces", h.pieces.ToString(), false);
             Put("beacons", h.beacons.ToString(), false); Put("embers", h.embers.ToString(), false); Put("assists", h.assists.ToString(), false);
             try { File.WriteAllText(Path.Combine(dir, "course.txt"), h.list); } catch (System.Exception e) { Debug.LogWarning("MW SMOKE course.txt: " + e.Message); }

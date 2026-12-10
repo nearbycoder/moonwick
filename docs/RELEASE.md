@@ -41,7 +41,8 @@ tools/smoke.sh                  # mac, mac-x64 (Rosetta), ios (simulator), andro
 ```
 
 `Dev/Smoke.cs` runs when the game gets `-mw-smoke [dir]`, or finds `smoke.flag` in its save folder (phones). It waits for
-the title, logs the course fingerprint (`Dev/CourseHash.cs`) and load time, runs the bot over hops 0-60 and three hops in
+the title, logs the course fingerprint (`Dev/CourseHash.cs`, taken on the first frame after loading, before any mechanic
+moves; smoke.json also carries the save's `Course.Fingerprint`) and load time, runs the bot over hops 0-60 and three hops in
 each zone, photographs the title, harbour, carnival and moon, and writes `smoke.json` and `course.txt` (every stop and
 piece at full precision). `tools/smoke.sh` collects them in `build/smoke/<platform>/` and diffs each course against the
 Mac's. Windows and Linux can't run on this Mac, so `static` checks their executables and archives instead.
