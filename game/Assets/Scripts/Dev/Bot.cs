@@ -34,10 +34,23 @@ namespace MW
             {
                 from = c.nodes[i]; to = c.nodes[i + 1];
                 bool pass = false; int used = 0; string last = "";
+                bool assisted = c.assists.TryGetValue(i + 1, out var stone);
+                var stoneNode = assisted ? new Node { index = -1, piece = stone.piece, zone = to.zone, hop = Hop.Jump, landLocal = stone.at, departLocal = stone.at } : null;
                 for (attempt = 0; attempt < tries && !pass; attempt++)
                 {
                     used++;
-                    yield return Try(w);
+                    if (assisted)
+                    {
+                        // two hops: onto the stepping stone, then on to the real stop
+                        var real = to; to = stoneNode;
+                        yield return Try(w);
+                        to = real;
+                        if (!ok) { pass = false; last = "stone: " + why; continue; }
+                        var realFrom = from; from = stoneNode;
+                        yield return Try(w);
+                        from = realFrom;
+                    }
+                    else yield return Try(w);
                     pass = ok; last = why;
                 }
                 string zid = to.zone.id; if (!byZone.ContainsKey(zid)) byZone[zid] = new int[2];

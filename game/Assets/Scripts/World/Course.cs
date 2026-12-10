@@ -30,6 +30,7 @@ namespace MW
         public Transform[] zoneRoots;
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
+        public readonly Dictionary<int, (Piece piece, Vector3 at)> assists = new Dictionary<int, (Piece, Vector3)>();
         Rng rng;
         readonly Dictionary<string, int> fails = new Dictionary<string, int>();
         // where we're leaving from: the spots of the piece we stand on, so each try can leave from the side it heads to
@@ -109,6 +110,7 @@ namespace MW
             }
             fromSpots = null;
             Finale();
+            Assists();
             progress = 1;
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
@@ -279,6 +281,19 @@ namespace MW
                 foreach (var h in hits) if (!p.colliders.Contains(h.collider) && Vector3.Distance(h.point, from) > 1.2f) { var hp = Piece.Of(h.collider); Fail("arc:" + (hp == null ? "?" : hp == nodes[^1].piece ? "prev" : hp.def.role.ToString())); return false; }
             }
             return true;
+        }
+
+        /// Does this piece sit in the flight of a hop (the same two legs over the top that Free checks)?
+        static bool ArcHits(Piece p, Vector3 from, Vector3 to, Hop hop)
+        {
+            float apex = Mathf.Max(from.y, to.y) + (hop == Hop.Bounce || hop == Hop.Lift ? 1.0f : 1.6f);
+            Vector3 mid = Vector3.Lerp(from, to, .5f).WithY(apex);
+            foreach (var (a, b) in new[] { (from + Vector3.up * .6f, mid), (mid, to + Vector3.up * .6f) })
+                foreach (var h in Physics.SphereCastAll(a, .35f, (b - a).normalized, (b - a).magnitude, Wick.Mask, QueryTriggerInteraction.Ignore))
+                    if (p.colliders.Contains(h.collider)) return true;
+            // and not in the headroom over either end
+            foreach (var c in Physics.OverlapCapsule(to + Vector3.up * .4f, to + Vector3.up * 2.2f, .4f, Wick.Mask, QueryTriggerInteraction.Ignore)) if (p.colliders.Contains(c)) return true;
+            return false;
         }
 
         /// Is there a near-vertical face under the landing lip, at chest height of someone jumping from the departure?
@@ -466,6 +481,44 @@ namespace MW
                 var p = Kit.Spawn(def, z, zoneRoots[0], new Vector3(off.x, -.35f, off.y), rng.Range(0, 360f), def.scale, true, rng);
                 p.mech = Mech.Bob; p.phase = rng.Range(0, 10f); p.Begin(); p.amp = .15f;
             }
+        }
+
+        /// Hops the test bot couldn't make (listed in Resources/assist.txt) get a stepping stone halfway. This runs after
+        /// everything else, on its own random numbers, so it never changes the rest of the course.
+        void Assists()
+        {
+            var txt = Resources.Load<TextAsset>("assist"); if (!txt) return;
+            var keep = rng;
+            foreach (var line in txt.text.Split('\n'))
+            {
+                if (!int.TryParse(line.Trim(), out int i) || i < 1 || i >= nodes.Count) continue;
+                var a = nodes[i - 1]; var b = nodes[i]; var z = b.zone;
+                rng = new Rng(Seed ^ (uint)(i * 7919));
+                Vector3 from = a.Depart, to = b.Land;
+                Vector3 h = (to - from).Flat(); float dist = h.magnitude; if (dist < .5f) h = Vector3.forward; else h /= dist;
+                var steps = z.kit.FindAll(d => d.role == Role.Step && d.mech is Mech.None or Mech.Slippery && Kit.Has(z, d));
+                if (steps.Count == 0) continue;
+                bool done = false;
+                for (int k = 0; k < 12 && !done; k++)
+                {
+                    // straight between the two, then further and further off to either side, shorter or longer
+                    float ang = (k % 2 == 0 ? 1 : -1) * (k / 2) * 14f, f = k < 6 ? .45f : (k < 9 ? .3f : .6f);
+                    float gap = Mathf.Clamp(dist * f, .8f, 2.2f), dy = Mathf.Clamp((to.y - from.y) * (f + .05f), -1f, 1.1f);
+                    var side = Quaternion.Euler(0, ang, 0) * h;
+                    if (Place(rng.Pick(steps), z, from, new Vector2(side.x, side.z), gap, dy, Hop.Jump, out var p, out var spot, out _))
+                    {
+                        // it mustn't get in the way of the hops either side
+                        bool blocks = false;
+                        for (int j = Mathf.Max(1, i - 3); j <= Mathf.Min(nodes.Count - 1, i + 3) && !blocks; j++)
+                            if (j != i && ArcHits(p, nodes[j - 1].Depart, nodes[j].Land, nodes[j].hop)) blocks = true;
+                        if (blocks) { pieces.Remove(p); taken.RemoveAt(taken.Count - 1); Kill(p); Fail("stone-blocks"); continue; }
+                        assists[i] = (p, spot.p); done = true;
+                    }
+                }
+                if (!done) Debug.LogWarning($"MW course: no stepping stone fits at hop {i}");
+            }
+            rng = keep;
+            if (assists.Count > 0) Debug.Log($"MW course: {assists.Count} stepping stones");
         }
 
         /// The moon: a 60 m stone moon (origin at its bottom centre) with a spiral ledge from a shelf at 16 m up to a flat top
