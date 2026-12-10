@@ -1,0 +1,125 @@
+# Builds the game for Windows, Mac, Linux, Android and iPhone (as an Xcode project). Sign the Mac version as the
+# README explains. To release a version:  git tag v1.1 && git push origin v1.1
+# Needs three secrets, explained in the README: UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD.
+# The website links to these exact file names in the latest release:
+#   Moonwick-Mac.dmg  Moonwick-Mac.zip  Moonwick-Windows.zip  Moonwick-Linux.tar.gz  Moonwick-x86_64.AppImage
+#   Moonwick-Android.apk  Moonwick-iOS.zip
+name: Build the game
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  licence:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -n "$UNITY_LICENSE" ]; then echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Nothing was built. Add the Unity licence secrets described in the README."; fi
+
+  build:
+    needs: licence
+    if: needs.licence.outputs.ready == 'yes'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, target: StandaloneWindows64 }
+          - { name: Mac, target: StandaloneOSX }
+          - { name: Linux, target: StandaloneLinux64 }
+          - { name: Android, target: Android }
+          - { name: Ios, target: iOS }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: game/Library
+          key: library-${{ matrix.target }}-${{ hashFiles('game/Assets/**', 'game/Packages/**', 'game/ProjectSettings/**') }}
+          restore-keys: library-${{ matrix.target }}-
+      - name: Make room for Unity
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: game-ci/unity-builder@v5
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          MW_BUILD: ${{ github.run_number }}
+        with:
+          projectPath: game
+          targetPlatform: ${{ matrix.target }}
+          buildMethod: MW.EditorTools.Builder.${{ matrix.name }}
+          versioning: None
+          allowDirtyBuild: true
+      - name: Pack
+        run: |
+          sudo chown -R "$USER" Builds && cd Builds && rm -rf ./*/*DoNotShip
+          case ${{ matrix.name }} in
+            Windows) cd Windows && zip -qr ../Moonwick-Windows.zip . ;;
+            Linux)
+              tar -czf Moonwick-Linux.tar.gz -C Linux .
+              command -v mksquashfs >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools)
+              rm -rf AppDir && cp -a Linux AppDir
+              chmod +x AppDir/Moonwick.x86_64
+              printf '%s\n' \
+                '#!/bin/sh' \
+                'HERE="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"' \
+                'cd "$HERE" || exit 1' \
+                'exec "$HERE/Moonwick.x86_64" "$@"' \
+                > AppDir/AppRun
+              chmod +x AppDir/AppRun
+              printf '%s\n' \
+                '[Desktop Entry]' \
+                'Type=Application' \
+                'Name=Moonwick' \
+                'Comment=Climb the junk of the world. Light the moon.' \
+                'Exec=Moonwick.x86_64' \
+                'Icon=moonwick' \
+                'Categories=Game;' \
+                'Terminal=false' \
+                > AppDir/moonwick.desktop
+              cp ../site/img/icon.png AppDir/moonwick.png
+              cp ../site/img/icon.png AppDir/.DirIcon
+              curl -fsSL -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+              mksquashfs AppDir payload.squashfs -root-owned -noappend -no-xattrs -comp gzip -b 131072 -quiet
+              cat runtime-x86_64 payload.squashfs > Moonwick-x86_64.AppImage
+              chmod +x Moonwick-x86_64.AppImage
+              rm -rf AppDir runtime-x86_64 payload.squashfs
+              ;;
+            Android) cp Android/Moonwick.apk Moonwick-Android.apk ;;
+            Ios) zip -qry Moonwick-iOS.zip iOS ;;
+            Mac) tar -cf mac.tar Moonwick.app ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            Builds/Moonwick-*
+            Builds/mac.tar
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Put the downloads in a draft release
+        run: |
+          release=("$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY")
+          gh release view "${release[@]}" >/dev/null || gh release create "${release[@]}" --verify-tag --draft --generate-notes
+          # A release that is already out was built by hand, with the soundtrack and a signed Mac app. Leave it alone.
+          if [[ $(gh release view "${release[@]}" --json isDraft -q .isDraft) == true ]]; then
+            files=(); for f in Moonwick-Windows.zip Moonwick-Linux.tar.gz Moonwick-x86_64.AppImage Moonwick-Android.apk Moonwick-iOS.zip mac.tar; do [ -f "$f" ] && files+=("$f"); done
+            gh release upload "${release[@]}" --clobber "${files[@]}"
+          fi
