@@ -30,6 +30,7 @@ namespace MW
             int a = From >= 0 ? From : (int)Args.F("-mw-from", 0), b = To >= 0 ? To : (int)Args.F("-mw-to", c.nodes.Count - 1); tries = (int)Args.F("-mw-tries", 4);
             b = Mathf.Min(b, c.nodes.Count - 1);
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            Sfx.Count.Clear(); Piece.IcicleKnocks = Piece.IcicleDrops = Piece.HornBlasts = 0; Gust.Cycles = 0; int gustWaits = 0;
             for (int i = a; i < b; i++)
             {
                 from = c.nodes[i]; to = c.nodes[i + 1];
@@ -39,6 +40,12 @@ namespace MW
                 for (attempt = 0; attempt < tries && !pass; attempt++)
                 {
                     used++;
+                    // a retry in the wind waits for a calm spell long enough to make the hop in
+                    if (attempt > 0 && (to.zone.wind > 0 || from.zone.wind > 0))
+                    {
+                        w.Teleport(from.Depart + Vector3.up * .06f, w.yaw); gustWaits++;
+                        for (int k = 0; k < 900 && (Gust.Phase != Gust.State.Calm || Gust.CalmLeft < 4f); k++) yield return null;
+                    }
                     if (assisted)
                     {
                         // two hops: onto the stepping stone, then on to the real stop
@@ -62,6 +69,9 @@ namespace MW
             var sum = new StringBuilder();
             sum.AppendLine($"MW BOT done: {b - a - failed.Count}/{b - a} hops passed in {sw.Elapsed.TotalSeconds:0}s");
             foreach (var kv in byZone) sum.AppendLine($"  {kv.Key,-14} {kv.Value[0]}/{kv.Value[1]}");
+            sum.AppendLine($"  hazards: icicle drops {Piece.IcicleDrops}, icicle knocks {Piece.IcicleKnocks}, horn blasts {Piece.HornBlasts}, gust cycles {Gust.Cycles}, gust waits {gustWaits}");
+            var sl = new List<string>(); foreach (var kv in Sfx.Count) sl.Add(kv.Key + "=" + kv.Value); sl.Sort();
+            sum.AppendLine("  sfx: " + string.Join(" ", sl));
             sum.AppendLine("  failed: " + string.Join(", ", failed));
             Debug.Log(sum.ToString());
             string path = Out ?? Args.Get("-mw-out", Path.Combine(Application.persistentDataPath, "bot.txt"));

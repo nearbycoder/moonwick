@@ -491,6 +491,7 @@ namespace MW
             ui.Clear();
             Music.I.Play("ending", false);
             Sfx.Ui("beacon_light", 1);
+            Beacon.Ending(course.moonCentre);   // from 3 s every lit beacon turns its beam to the moon, lowest first
             rig.cinematic = true;
             Vector3 top = course.moonWick.position, flameAt = top + Vector3.up * 6.2f;
             Vector3 side = (wick.transform.position - top).Flat().normalized; if (side.sqrMagnitude < .1f) side = Vector3.right;
@@ -517,6 +518,14 @@ namespace MW
             yield return new WaitForSeconds(2.5f); Keeper.I.Say("end_2", 0);
             yield return new WaitForSeconds(5f); Keeper.I.Say("end_3", 0);
             yield return new WaitForSeconds(3.5f);
+            // then down the spire, looking back up the beams to the lit moon
+            Vector3 p0 = rig.cinePos, l0 = rig.cineLook, p1 = top + side * 70 + Vector3.down * 190;
+            for (float t = 0; t < 4; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0, 1, t / 4);
+                rig.cinePos = Vector3.Lerp(p0, p1, k); rig.cineLook = Vector3.Lerp(l0, course.moonCentre, Mathf.SmoothStep(0, 1, t / 2.5f));
+                yield return null;
+            }
             ui.Credits();
         }
 

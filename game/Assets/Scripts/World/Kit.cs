@@ -64,8 +64,37 @@ namespace MW
                     mc.sharedMesh = mf.sharedMesh;
                     piece.colliders.Add(mc);
                 }
+            if (z.index >= 8) Landmarks(piece);
             piece.bounds = WorldBounds(piece);
             return piece;
+        }
+
+        // In the night zones the glowing bits (flames, lamps, sun and star shards, rivet lights) burn 2.5x brighter, so
+        // they read as landmarks in the dark. One boosted copy per material, shared, so batching survives.
+        static readonly Dictionary<Material, Material> bright = new Dictionary<Material, Material>();
+        static readonly System.Text.RegularExpressions.Regex glowy = new System.Text.RegularExpressions.Regex("flame|rivet|shard|sun|glow|lamp|ember|lightning|candle|bulb", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        static void Landmarks(Piece piece)
+        {
+            foreach (var r in piece.renderers)
+            {
+                var mats = r.sharedMaterials; bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i]; if (!m) continue;
+                    if (!bright.TryGetValue(m, out var b))
+                    {
+                        b = null;
+                        if (glowy.IsMatch(m.name) && m.HasProperty("_Emission"))
+                        {
+                            var e = m.GetColor("_Emission");
+                            if (e.maxColorComponent > .01f) { b = new Material(m) { name = m.name + " (landmark)" }; b.SetColor("_Emission", e * 2.5f); }
+                        }
+                        bright[m] = b;
+                    }
+                    if (b) { mats[i] = b; changed = true; }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
         }
 
         static Transform StandInShape(PieceDef def, Zone z, Transform parent)

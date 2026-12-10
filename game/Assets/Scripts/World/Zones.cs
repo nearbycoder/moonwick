@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MW
 {
-    public enum Role { Step, Big, Deco, Special }
+    public enum Role { Step, Big, Deco, Special, Hazard }   // Hazard: placed by its own pass (icicles), never as a stop
     public enum Mech { None, Bob, Sway, Spin, Swing, Bounce, Crumble, Updraft, Horn, Sink, Flap, Slippery, Lightning, Icicle, MothGlass, Drift, Bell, Key }
     public enum Surf { Wood, Metal, Stone, Soft, Porcelain, Ice, Glass }
     public enum Prim { Box, Cyl, Sphere }
@@ -31,6 +31,8 @@ namespace MW
         public Color zenith, horizon, below, sun, ambSky, ambEq, ambGround, fog, cloudTop, cloudShade;
         public float sunIntensity = 1.6f, sunPitch = 40, sunYaw = 30, fogStart = 60, fogDensity = .004f, stars, aurora, cirrus = .5f;
         public float exposure = 0, saturation = 8, contrast = 8, bloom = .6f, temperature = 0, lantern = 1;
+        // atmosphere: haze below you, a soft shadowless fill from opposite the sun (night zones), sky rim on silhouettes
+        public float heightFog = .02f, fillIntensity = 0, rim = .35f; public Color fillColor = new Color(.6f, .7f, .9f);
     }
 
     public class Zone
@@ -38,6 +40,7 @@ namespace MW
         public int index; public string id, name, subtitle; public float y0, y1;
         public Look look; public List<PieceDef> kit = new List<PieceDef>();
         public string music, ambience; public float gravity = 30;
+        public float wind;             // gust push in m/s² (Kite Orchard); 0 = still air
         public Mech feature;           // the zone's new mechanic
         public float difficulty;       // 0..1 base difficulty
         public float RadiusMin = 9, RadiusMax = 26;
@@ -127,7 +130,7 @@ namespace MW
                 ambSky = H("#90A8D0"), ambEq = H("#D6B98A"), ambGround = H("#6B5236"), fog = H("#F0D7A8"), fogStart = 70, fogDensity = .003f,
                 cloudTop = H("#FFEBC9"), cloudShade = H("#B08A6A"), cirrus = .8f, saturation = 14, temperature = 12, bloom = .7f
             }, .4f);
-            k.ambience = "amb_orchard";
+            k.ambience = "amb_orchard"; k.wind = 9;
             k.kit.AddRange(new[]
             {
                 P("kite_diamond", Role.Special, Surf.Soft, 3, 4, .4f, Prim.Box, Mech.Sway).W(1.4f), P("kite_box", Role.Special, Surf.Soft, 2, 2, 3, Prim.Box, Mech.Sway),
@@ -193,7 +196,8 @@ namespace MW
             {
                 zenith = H("#1F1850"), horizon = H("#8F74C8"), below = H("#3A2C66"), sun = H("#C9A6FF"), sunIntensity = 1.0f, sunPitch = 4, sunYaw = -120,
                 ambSky = H("#5A4E9A"), ambEq = H("#6E5A9A"), ambGround = H("#221A3A"), fog = H("#6E5CA0"), fogStart = 50, fogDensity = .0042f,
-                cloudTop = H("#C8B6F0"), cloudShade = H("#4A3A78"), stars = .35f, cirrus = .4f, saturation = 16, contrast = 12, bloom = 1.2f, lantern = 1.5f, exposure = .1f
+                cloudTop = H("#C8B6F0"), cloudShade = H("#4A3A78"), stars = .35f, cirrus = .4f, saturation = 16, contrast = 12, bloom = 1.2f, lantern = 1.5f, exposure = .1f,
+                fillIntensity = .15f, fillColor = H("#9C8CE0"), rim = .5f
             }, .65f);
             w.ambience = "amb_cloudwood";
             w.kit.AddRange(new[]
@@ -209,7 +213,8 @@ namespace MW
             {
                 zenith = H("#151A26"), horizon = H("#4A5466"), below = H("#1C2230"), sun = H("#9FB2D8"), sunIntensity = 1.25f, sunPitch = 50, sunYaw = 40,
                 ambSky = H("#5E6C8E"), ambEq = H("#565C70"), ambGround = H("#1A1A20"), fog = H("#3A4252"), fogStart = 30, fogDensity = .0065f,
-                cloudTop = H("#5A6478"), cloudShade = H("#1C2230"), cirrus = 0, saturation = -10, contrast = 14, bloom = 1.1f, lantern = 1.6f, exposure = .35f
+                cloudTop = H("#6A7690"), cloudShade = H("#262E40"), cirrus = 0, saturation = -10, contrast = 14, bloom = 1.1f, lantern = 1.6f, exposure = .35f,
+                heightFog = .035f, fillIntensity = .4f, fillColor = H("#A8B8E8"), rim = .8f
             }, .75f);
             f.ambience = "amb_storm";
             f.kit.AddRange(new[]
@@ -225,13 +230,14 @@ namespace MW
             {
                 zenith = H("#060B22"), horizon = H("#1E4A62"), below = H("#0C1A2C"), sun = H("#9FE8E0"), sunIntensity = .7f, sunPitch = 35, sunYaw = -60,
                 ambSky = H("#2A5A78"), ambEq = H("#1E3E52"), ambGround = H("#0A1420"), fog = H("#173448"), fogStart = 50, fogDensity = .0045f,
-                cloudTop = H("#4A7890"), cloudShade = H("#0E2232"), stars = .9f, aurora = 1, cirrus = 0, saturation = 10, contrast = 12, bloom = 1.2f, lantern = 1.8f, temperature = -12
+                cloudTop = H("#4A7890"), cloudShade = H("#10283A"), stars = .9f, aurora = 1, cirrus = 0, saturation = 10, contrast = 12, bloom = 1.2f, lantern = 1.8f, temperature = -12,
+                fillIntensity = .18f, fillColor = H("#8FE6D8"), rim = .6f
             }, .8f);
             a.ambience = "amb_aurora";
             a.kit.AddRange(new[]
             {
                 P("ice_a", Role.Special, Surf.Ice, 4, 3, 1.5f, Prim.Box, Mech.Slippery).W(1.3f), P("ice_b", Role.Special, Surf.Ice, 5, 4, 2, Prim.Box, Mech.Slippery),
-                P("prism", Role.Step, Surf.Glass, 2.5f, 2.5f, 4, Prim.Cyl), P("icicle", Role.Deco, Surf.Ice, 1, 1, 2.5f, Prim.Cyl, Mech.Icicle).W(.5f),
+                P("prism", Role.Step, Surf.Glass, 2.5f, 2.5f, 4, Prim.Cyl), P("icicle", Role.Hazard, Surf.Ice, 1, 1, 2.5f, Prim.Cyl, Mech.Icicle).W(.5f),
                 P("frozen_bell", Role.Step, Surf.Ice, 3, 3, 3, Prim.Cyl), P("bottle", Role.Step, Surf.Glass, 1.4f, 4, 1.4f, Prim.Cyl),
                 P("snow_lantern", Role.Deco, Surf.Stone, 1, 1, 1.2f, Prim.Cyl), P("ice_arch", Role.Big, Surf.Ice, 8, 2, 5).W(.4f),
             });
@@ -241,7 +247,8 @@ namespace MW
             {
                 zenith = H("#020208"), horizon = H("#100C1C"), below = H("#050408"), sun = H("#6C5A8A"), sunIntensity = .25f, sunPitch = 60, sunYaw = 0,
                 ambSky = H("#2C2244"), ambEq = H("#201A32"), ambGround = H("#06050A"), fog = H("#0C0A14"), fogStart = 18, fogDensity = .012f,
-                cloudTop = H("#18142A"), cloudShade = H("#050408"), stars = .5f, cirrus = 0, saturation = 4, contrast = 16, bloom = 1.4f, lantern = 2.4f, exposure = .35f
+                cloudTop = H("#1E1A34"), cloudShade = H("#08070E"), stars = .5f, cirrus = 0, saturation = 4, contrast = 16, bloom = 1.4f, lantern = 2.4f, exposure = .35f,
+                fillIntensity = .5f, fillColor = H("#8E7CC8"), rim = .8f
             }, .85f);
             m.ambience = "amb_dark";
             m.kit.AddRange(new[]
@@ -256,7 +263,8 @@ namespace MW
             {
                 zenith = H("#000003"), horizon = H("#0A0C24"), below = H("#020208"), sun = H("#E8E2FF"), sunIntensity = 1.9f, sunPitch = 25, sunYaw = 140,
                 ambSky = H("#4A5292"), ambEq = H("#2E3262"), ambGround = H("#06060E"), fog = H("#080A1C"), fogStart = 120, fogDensity = .0018f,
-                cloudTop = H("#2A2E5A"), cloudShade = H("#05050C"), stars = 1, cirrus = 0, saturation = 12, contrast = 10, bloom = 1.1f, lantern = 1.6f, exposure = .3f
+                cloudTop = H("#2A2E5A"), cloudShade = H("#05050C"), stars = 1, cirrus = 0, saturation = 12, contrast = 10, bloom = 1.1f, lantern = 1.6f, exposure = .3f,
+                heightFog = .01f, fillIntensity = .6f, fillColor = H("#B4BCFF"), rim = .8f
             }, .9f);
             s.ambience = "amb_space"; s.gravity = 15; s.RadiusMax = 30;
             s.kit.AddRange(new[]
