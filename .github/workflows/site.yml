@@ -1,0 +1,54 @@
+# Publishes the website, with the trailer from the "trailer" release and a fresh press-kit zip.
+name: Publish the website
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/site.yml']
+  workflow_run:
+    workflows: ['Build the game']
+    types: [completed]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  # A release runs on its tag, but only main may publish the website.
+  restart:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add the trailer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The site still works without it (the trailer box says it's on its way), so a missing release isn't fatal.
+        run: gh release download trailer -p trailer.mp4 -D site || echo "::warning::No trailer release yet."
+      - name: Pack the press kit
+        run: cd site/img/press && zip -qr ../../press/moonwick-press-kit.zip . -x '.*'
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
