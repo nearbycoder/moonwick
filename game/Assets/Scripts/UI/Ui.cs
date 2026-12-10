@@ -209,7 +209,7 @@ namespace MW
         void BuildTitle()
         {
             var p = Page("title", false);
-            var shade = Img("Shade", p.transform, new Color(0, 0, 0, .45f)); shade.sprite = soft; Anchor(shade.rectTransform, new Vector2(0, .5f), new Vector2(380, 0), new Vector2(1400, 1600));
+            var shade = Img("Shade", p.transform, new Color(.01f, .02f, .05f, .75f)); shade.sprite = soft; Anchor(shade.rectTransform, new Vector2(0, .5f), new Vector2(420, 20), new Vector2(1900, 1500));
             var t = Label(p.transform, "Moonwick", serif, 150, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(520, 230), new Vector2(1000, 200), new Vector2(0, .5f));
             t.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -4);
             var s = Label(p.transform, "Climb the junk of the world. Light the moon.", sans, 32, Dim, TextAnchor.UpperLeft); Anchor(s.rectTransform, new Vector2(0, .5f), new Vector2(526, 120), new Vector2(1000, 50), new Vector2(0, .5f));

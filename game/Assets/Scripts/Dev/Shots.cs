@@ -27,7 +27,7 @@ namespace MW
             yield return Grab(dir, "00_title");
             g.state = Game.State.Play; rig.cinematic = false; g.ui.Hud();
 
-            string zones = Args.Get("-mw-zones", null);
+            string zones = string.IsNullOrEmpty(Only) ? Args.Get("-mw-zones", null) : Only;
             foreach (var z in Zones.All)
             {
                 if (zones != null && !("," + zones + ",").Contains("," + (z.index + 1) + ",")) continue;
@@ -72,7 +72,7 @@ namespace MW
             g.ui.Hud(); rig.cinematic = false;
         }
 
-        public static string OutDir;
+        public static string OutDir, Only;
         static IEnumerator Grab(string dir, string name)
         {
             yield return null;

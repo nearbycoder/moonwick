@@ -134,13 +134,16 @@ namespace MW
             if (course.moonWick && (wick.transform.position - course.moonWick.position).Flat().magnitude < 3.2f && wick.transform.position.y > course.moonWick.position.y - 2) StartCoroutine(Ending());
         }
 
-        /// The title looks at the spire from out on the water, slowly drifting round it.
+        /// The title drifts round the spire at the height you've climbed to, so it shows where you left off.
         void TitleCamera()
         {
-            float t = Time.time * .02f + 2.2f;
-            Vector3 c = Vector3.zero;
-            rig.cinePos = c + new Vector3(Mathf.Cos(t) * 75, 7 + Mathf.Sin(t * 1.7f) * 1.5f, Mathf.Sin(t) * 75);
-            rig.cineLook = c + Vector3.up * 34 + new Vector3(-Mathf.Sin(t), 0, Mathf.Cos(t)) * 22;
+            float t = Time.time * .025f + 2.2f, y = wick ? wick.transform.position.y : 10;
+            Vector3 c = new Vector3(0, y, 0);
+            Vector3 pos = c + new Vector3(Mathf.Cos(t) * 58, -6 + Mathf.Sin(t * 1.7f) * 1.5f, Mathf.Sin(t) * 58);
+            if (pos.y < Zones.SeaY + 4) pos.y = Zones.SeaY + 4;
+            Vector3 fwd = (c - pos).Flat().normalized, right = Vector3.Cross(Vector3.up, fwd);
+            rig.cinePos = pos;
+            rig.cineLook = c + Vector3.up * 14 - right * 24;   // the spire sits on the right, the menu on the left
         }
 
         public void Pause(bool on)
