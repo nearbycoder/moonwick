@@ -13,8 +13,15 @@ namespace MW
     /// smoke.flag is in the save folder (phones can't be given arguments). It waits for the title, logs the course
     /// fingerprint and the load time, runs the bot over hops 0-60 and 3 hops early in each zone, photographs the title, the
     /// harbour, the carnival and the moon, then writes smoke.json (and course.txt, the full list of stops) and quits.
+    [DefaultExecutionOrder(-1000)]   // before World, so the course is hashed before any mechanic moves
     public class Smoke : MonoBehaviour
     {
+        CourseHash.Result? hash;
+        void Update()
+        {
+            if (hash == null && Game.I && Game.I.course && Game.I.state != Game.State.Loading) hash = CourseHash.Of(Game.I.course);
+        }
+
         static int exceptions, errors; static readonly List<string> firstErrors = new List<string>();
         static string dir;
 
@@ -58,7 +65,8 @@ namespace MW
             float load = Time.realtimeSinceStartup;
             var g = Game.I; var c = g.course;
             g.testing = true;   // no autosaves over a real climb
-            var h = CourseHash.Of(c);
+            while (hash == null) yield return null;
+            var h = hash.Value;
             Debug.Log($"MW FINGERPRINT exact {h.exact} cm {h.cm} hops {h.nodes - 1} pieces {h.pieces} beacons {h.beacons} embers {h.embers} assists {h.assists}");
             Put("load_seconds", load.ToString("0.00", CultureInfo.InvariantCulture), false);
             Put("fingerprint_exact", h.exact); Put("fingerprint_cm", h.cm);
@@ -85,6 +93,10 @@ namespace MW
                 if (s >= 0 && s + 13 < c.nodes.Count && s + 10 > 60) ranges.Add((s + 10, s + 13));
             }
             int passed = 0, total = 0; var failed = new List<string>(); var botLines = new StringBuilder();
+            // The bot doesn't need to see. Drawn into a 16 px target, a software-rendered emulator gets through it in minutes,
+            // not hours. (The camera stays on: World ticks the mechanics near it, so turning it off would freeze far pieces.)
+            var cam = Camera.main; var tiny = new RenderTexture(16, 16, 16) { antiAliasing = Shot.Msaa };
+            if (cam) cam.targetTexture = tiny;
             foreach (var (a, b) in ranges)
             {
                 string outPath = Path.Combine(dir, $"smoke_bot_{a}.txt");
@@ -103,6 +115,8 @@ namespace MW
                 foreach (var line in txt.Split('\n')) if (line.StartsWith("ok") || line.StartsWith("FAIL")) botLines.AppendLine(line.TrimEnd());
                 try { File.Delete(outPath); } catch { }
             }
+            if (cam) cam.targetTexture = null;
+            tiny.Release(); Destroy(tiny);
             Time.captureDeltaTime = 0; Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
             In.Bot = false;
             try { File.WriteAllText(Path.Combine(dir, "smoke_bot.txt"), botLines.ToString()); } catch { }

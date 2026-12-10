@@ -4,9 +4,9 @@ using UnityEngine;
 
 namespace MW
 {
-    /// A fingerprint of the generated course, to check every platform builds the same spire from the seed. It reads each
-    /// piece and stop with its mechanic at rest (the pose the course was laid out in), so it doesn't matter how long the
-    /// game has been running. Two hashes: `exact` over the raw float bits, and `cm` over positions rounded to centimetres.
+    /// A fingerprint of the generated course, to check every platform builds the same spire from the seed. Take it on the
+    /// first frame after loading, before World moves any mechanic (Smoke does), so everything is in the pose the course was
+    /// laid out in; later, moving pieces and what rides them are wherever the clock has put them. Two hashes: `exact` over the raw float bits, and `cm` over positions rounded to centimetres.
     /// If `exact` matches, the platforms agree to the last bit. If only `cm` matches, they differ in rounding that doesn't
     /// move anything. If neither matches, the course is different. course.txt lists every stop and piece at full precision; diff two of them
     /// to find the first that differs.
@@ -29,7 +29,7 @@ namespace MW
             }
             foreach (var n in c.nodes)
             {
-                Vector3 land = Rest(n.piece, n.landOn, n.landLocal), dep = Rest(n.piece, n.departOn, n.departLocal);
+                Vector3 land = n.Land, dep = n.Depart;
                 ex = Fnv.Int(ex, (int)n.hop); cm = Fnv.Int(cm, (int)n.hop);
                 ex = Fnv.Int(ex, n.beacon); cm = Fnv.Int(cm, n.beacon);
                 Both(land); Both(dep);
@@ -37,8 +37,8 @@ namespace MW
                   .Append(n.hop).Append(' ').Append(n.piece ? n.piece.def.model : "?").Append(' ')
                   .Append(F(land)).Append(" -> ").Append(F(dep)).Append('\n');
             }
-            foreach (var b in c.beacons) if (b) Both(b.transform.position);
-            foreach (var e in c.embers) if (e) Both(e.transform.position);
+            foreach (var b in c.beacons) if (b) { var v = b.transform.position; Both(v); pieceList.Append("beacon ").Append(F(v)).Append('\n'); }
+            foreach (var e in c.embers) if (e) { var v = e.transform.position; Both(v); pieceList.Append("ember ").Append(F(v)).Append('\n'); }
             foreach (var kv in c.assists) { ex = Fnv.Int(ex, kv.Key); cm = Fnv.Int(cm, kv.Key); Both(kv.Value.at); }
             return new Result
             {
@@ -49,20 +49,6 @@ namespace MW
 
         /// Full precision (a float written with 9 digits reads back as the same float), so a diff shows the first bit.
         static string F(Vector3 v) => string.Format(CultureInfo.InvariantCulture, "{0:G9},{1:G9},{2:G9}", v.x, v.y, v.z);
-
-        /// Where a local point on a piece sits with the piece's mechanic at rest.
-        static Vector3 Rest(Piece piece, Transform on, Vector3 local)
-        {
-            if (!on) return local;
-            Matrix4x4 m = Matrix4x4.identity;
-            for (var t = on; t; t = t.parent)
-            {
-                bool mover = piece && t == piece.mover;
-                m = Matrix4x4.TRS(mover ? piece.basePos : t.localPosition, mover ? piece.baseRot : t.localRotation, t.localScale) * m;
-                if (piece && t == piece.transform) { m = (t.parent ? t.parent.localToWorldMatrix : Matrix4x4.identity) * m; break; }
-            }
-            return m.MultiplyPoint3x4(local);
-        }
 
         static class Fnv
         {

@@ -122,7 +122,7 @@ smoke_static() {
   local B="$ROOT/Builds" ok=1
   check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; ok=0; fi; }
   check "Windows exe is PE32+ x86-64" "file '$B/Windows/Moonwick.exe' | grep -q 'PE32+ executable.*x86-64'"
-  check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" "unzip -l '$B/Moonwick-Windows.zip' | grep -q ' Moonwick.exe$' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'UnityPlayer.dll' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'Moonwick_Data/data.unity3d\|Moonwick_Data/level0\|Moonwick_Data/globalgamemanagers'"
+  check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" "unzip -l '$B/Moonwick-Windows.zip' | grep -q ' Moonwick.exe$' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'UnityPlayer.dll' && unzip -l '$B/Moonwick-Windows.zip' | grep -qE 'Moonwick_Data/(data.unity3d|level0|globalgamemanagers)'"
   check "Windows zip has no DoNotShip folder" "! unzip -l '$B/Moonwick-Windows.zip' | grep -q DoNotShip"
   check "Linux binary is ELF 64-bit x86-64" "file '$B/Linux/Moonwick.x86_64' | grep -q 'ELF 64-bit LSB.*x86-64'"
   check "Linux tarball holds the executable, UnityPlayer.so and the data" "tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick.x86_64' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'UnityPlayer.so' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick_Data/'"
@@ -161,7 +161,7 @@ a, b = (open(p).read().splitlines() for p in sys.argv[1:3])
 nums = lambda l: [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?', l.split(' ', 4)[-1])]
 diff = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
 worst = max((abs(p - q) for i in diff for p, q in zip(nums(a[i]), nums(b[i]))), default=0)
-names = lambda l: l.split(' ')[:2] if l.startswith('piece ') else l.split(' ')[:4]   # which stop or piece, not where
+names = lambda l: l.split(' ')[:2] if l.startswith('piece ') else l.split(' ')[:1] if l.startswith(('beacon ', 'ember ')) else l.split(' ')[:4]   # which, not where
 same_shape = len(a) == len(b) and all(names(x) == names(y) for x, y in zip(a, b))
 print(f"  {sys.argv[3]}: {len(diff)} of {len(a)} lines differ in the last bits, largest difference {worst:.2e} m"
       f"{'' if same_shape else ', AND THE STOPS OR PIECES DIFFER'}; first: {a[diff[0]] if diff else '-'}")
