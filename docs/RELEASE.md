@@ -52,21 +52,26 @@ ever differs between platforms, the course itself is different and players on th
 course. The fallback then is to build the course once in the editor, serialise nodes, pieces and transforms to
 `Resources/course.bytes`, and load that in players instead of generating it.
 
-### What the check found (December 2026, build 9): the course is NOT the same on every platform
+### What the check found (December 2026): the course is NOT the same on every platform
 
-| Player | Backend | Hops | Pieces | Fingerprint (cm) | Bot (93 hops) |
-|---|---|---|---|---|---|
-| Mac arm64 | Mono | 1666 | 2090 | `e6cc2d295ba96c5f` | 93/93 |
-| Mac x86_64 (Rosetta) | Mono | 1666 | 2090 | `e6cc2d295ba96c5f` | 93/93 |
-| Mac arm64 (diagnostic) | IL2CPP | 1665 | 2110 | `49482991566271e6` | 91/93 |
-| iOS simulator (arm64) | IL2CPP | 1675 | 2070 | `a179b9ae210ebe05` | 91/93 |
+| Player | Backend | Hops | Pieces | Beacons / embers | `Course.Fingerprint` | Fingerprint (cm) | Bot (93 hops) |
+|---|---|---|---|---|---|---|---|
+| Mac arm64 | Mono | 1666 | 2090 | 97 / 162 | `f2857c56` | `99fc0361af518054` | 93/93 |
+| Mac x86_64 (Rosetta) | Mono | 1666 | 2090 | 97 / 162 | `f2857c56` | `99fc0361af518054` | 92/93 |
+| Mac arm64 (diagnostic, build 9) | IL2CPP | 1665 | 2110 | | | differs | 91/93 |
+| iOS simulator (arm64) | IL2CPP | 1675 | 2070 | 97 / 162 | `5c91e59d` | `d1479d18a55d9a1b` | 92/93 |
+| Android emulator (arm64) | IL2CPP | 1645 | 2069 | 98 / 158 | | differs | every range it reached passed |
 
-The two Mono runs build the same course: the same stops and pieces, with 31 of 3757 positions off by at most 1e-6 m (so
+The bot's 92 vs 93 moves between runs on the same player: one hop near a moving piece depends on its timing. The
+Android emulator renders in software, so it builds the course in about six minutes and had not finished the photographs
+after 20 (`MW_SMOKE_WAIT` raises the wait); its course.txt was written and is what is compared here.
+
+The two Mono runs build the same course: the same stops and pieces, with 43 of 4016 positions off by at most 2e-6 m (so
 their bit-exact hashes differ, their centimetre hashes don't). Every IL2CPP player builds a different one, and they differ
 from each other too. They split at the very first stop: on the lighthouse, every probe spot in the column facing the
 first heading scores exactly the same in `PickDepart` (`Best` keeps the first strictly better score), and noise of
 about 1e-7 m in the PhysX hit points decides between them. Mac Mono picks z = -0.675, Mac IL2CPP z = 0.256, iOS
-z = -0.210, and everything after follows. Turning off fused multiply-adds in IL2CPP's C++
+z = -0.210, Android z = 0.256, and everything after follows. Turning off fused multiply-adds in IL2CPP's C++
 (`MW_IL2CPP_ARGS=--compiler-flags=-ffp-contract=off`) gives a bit-identical course to the plain IL2CPP build, so the noise
 is in the engine's native code (physics, bounds, libm), not in how C# is compiled. No build setting fixes it.
 

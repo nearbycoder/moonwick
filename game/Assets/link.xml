@@ -1,0 +1,11 @@
+<!-- GameObject.CreatePrimitive adds its collider from native code, so nothing in C# references these classes and
+     IL2CPP's engine-code stripping removed SphereCollider on Android ("Can't add component because class
+     'SphereCollider' doesn't exist", once per beacon and ember). Keep the colliders every primitive needs. -->
+<linker>
+  <assembly fullname="UnityEngine.PhysicsModule">
+    <type fullname="UnityEngine.BoxCollider" preserve="all"/>
+    <type fullname="UnityEngine.SphereCollider" preserve="all"/>
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all"/>
+    <type fullname="UnityEngine.MeshCollider" preserve="all"/>
+  </assembly>
+</linker>

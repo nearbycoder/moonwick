@@ -105,7 +105,7 @@ smoke_android() {
   # monkey exits with -5 on recent images, so start the launcher activity by name
   local act; act=$("$adb" -s $emu shell cmd package resolve-activity --brief $PKG | tail -1 | tr -d '\r')
   "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
-  wait_for 1200 sh -c "'$adb' -s $emu shell ls $files/smoke.json"
+  wait_for "${MW_SMOKE_WAIT:-2400}" sh -c "'$adb' -s $emu shell ls $files/smoke.json"
   sleep 2
   echo "emulator run took $((SECONDS - t0))s"
   for f in smoke.json course.txt smoke_bot.txt smoke_title.png smoke_harbour.png smoke_carnival.png smoke_moon.png; do
