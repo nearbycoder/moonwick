@@ -42,6 +42,7 @@ namespace MW
         /// Makes Build throw at once (also -mw-breakbuild), to test the screen that says the world couldn't be built.
         public static bool Break;
         public static readonly Color MoonCold = new Color(.55f, .6f, .8f) * .16f, MoonWarm = new Color(1, .78f, .5f) * .42f;
+        public readonly Dictionary<Piece, int> catchTo = new Dictionary<Piece, int>();   // catch junk -> the stop its route leads back to
         Rng rng;
         readonly Dictionary<string, int> fails = new Dictionary<string, int>();
         // where we're leaving from: the spots of the piece we stand on, so each try can leave from the side it heads to
@@ -118,7 +119,10 @@ namespace MW
                     depart = dep.p; fromSpots = pspots; fromLand = landSpot; fromWalk = piece.def.role == Role.Big ? 5.5f : 3.5f;
                     node.departOn = Anchor(piece, dep); node.departLocal = node.departOn ? node.departOn.InverseTransformPoint(depart) : depart;
 
-                    if ((hop == Hop.Puff || hop == Hop.Float || gap > 3.2f) && rng.Chance(.6f)) Catch(z, prev.Depart, landSpot.p);
+                    // falls from hard hops, and from rods and horns that knock you off, land on junk that leads back
+                    Vector3 hopDir = (landSpot.p - prev.Depart).Flat().normalized;
+                    if (hop == Hop.Puff || hop == Hop.Float || gap > 3.2f || rng.Chance(CatchPlain)) Catch(z, prev.Depart, hopDir, node.index);
+                    if (piece.mech is Mech.Lightning or Mech.Horn) Catch(z, landSpot.p, piece.mech == Mech.Horn ? piece.volDir.Flat().normalized : landSpot.p.Flat().normalized, node.index);
                     if (sinceEmber >= 9 && node.beacon < 0 && rng.Chance(.5f) && SideEmber(z, node, pspots, landSpot, d)) sinceEmber = 0;
                     if (rng.Chance(.55f)) Dressing(z, landSpot.p);
                     // a frame for the loading screen every few dozen milliseconds of work: often enough to animate, rarely
@@ -144,6 +148,7 @@ namespace MW
             restPrint = RestPrint(); Debug.Log($"MW course print {restPrint:X8}");
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
+            Debug.Log($"MW course catches: {catches} routes, {catchTo.Count} pieces; catch {swCatch.ElapsedMilliseconds} ms, place {swPlace.ElapsedMilliseconds} ms");
             Debug.Log($"MW course built: {nodes.Count} hops, {beacons.Count} beacons, {embers.Count} embers, {pieces.Count} pieces, {Kit.Missing} missing models, top {nodes[^1].Land.y:0}m");
         }
 
@@ -266,6 +271,7 @@ namespace MW
         bool PlaceInner(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible)
         {
             piece = null; land = default; spots = null; usedDepart = depart;
+            swPlace.Start(); try {
             for (int attempt = 0; attempt < 12; attempt++)
             {
                 Vector2 hd = Rotate(heading, attempt == 0 ? 0 : (attempt % 2 == 1 ? 1 : -1) * (12 + attempt * 9));
@@ -295,6 +301,7 @@ namespace MW
                 return true;
             }
             return false;
+            } finally { swPlace.Stop(); }
         }
 
         void ForceStep(Zone z, Vector3 depart, Vector2 heading, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots)
@@ -491,17 +498,142 @@ namespace MW
             n.beacon = b.index; beacons.Add(b);
         }
 
-        void Catch(Zone z, Vector3 from, Vector3 to)
+        /// Junk under a hard hop to catch the fall: a piece under the likely fall line, joined to a stop below by plain hops
+        /// (at most 2.4 m across and 1 m up each, up to CatchLinks more pieces), so a fall costs height but drops you onto
+        /// climbing you know.
+        public static System.Diagnostics.Stopwatch swCatch = new System.Diagnostics.Stopwatch(), swPlace = new System.Diagnostics.Stopwatch();
+        void Catch(Zone z, Vector3 from, Vector3 dir, int i)
         {
-            Vector3 mid = Vector3.Lerp(from, to, .5f); Vector3 outward = mid.Flat().normalized;
-            Vector3 pos = mid + Vector3.down * rng.Range(5f, 12f) + outward * rng.Range(-1f, 2.5f) + new Vector3(rng.Range(-1.5f, 1.5f), 0, rng.Range(-1.5f, 1.5f));
-            var defs = z.kit.FindAll(d => d.role == Role.Step && (Kit.Has(z, d) || !AnyArt(z)));
+            swCatch.Start(); try { Catch1(z, from, dir, i); } finally { swCatch.Stop(); }
+        }
+        void Catch1(Zone z, Vector3 from, Vector3 dir, int i)
+        {
+            var defs = z.kit.FindAll(d => d.role == Role.Step && d.mech is Mech.None or Mech.Slippery && (Kit.Has(z, d) || !AnyArt(z)));
             if (defs.Count == 0) return;
-            var def = rng.Pick(defs);
-            var p = Kit.Spawn(def, z, zoneRoots[z.index], pos, rng.Range(0, 360f), def.scale, true, rng);
-            var b = p.bounds; b.Expand(-.2f);
-            for (int i = Mathf.Max(0, taken.Count - 400); i < taken.Count; i++) if (taken[i].Intersects(b)) { Kill(p); return; }
-            p.phase = rng.Range(0, 10f); ConfigureMech(p); p.Begin(); Register(p);
+            if (dir.sqrMagnitude < .01f) dir = from.Flat().sqrMagnitude > .01f ? from.Flat().normalized : Vector3.forward;
+            // the stops below this one that a catch could lead back to, the highest first, spread out
+            int tried = 0, lastJ = int.MaxValue;
+            Vector3 mid = FallLine(from, dir, 8);
+            for (int j = i - 4; j >= Mathf.Max(1, i - 80) && tried < 2; j--)
+            {
+                Vector3 L = nodes[j].Land; float below = from.y - L.y;
+                if (below < CatchBelow.x || below > CatchBelow.y || (L - mid).Flat().magnitude > CatchReach || lastJ - j < 3) continue;
+                tried++; lastJ = j;
+                if (CatchRoute(z, defs, from, dir, i, j)) { catches++; return; }
+            }
+            Fail(tried == 0 ? "catch-nostop" : "catch-noroute");
+        }
+        public static Vector2 CatchBelow = new Vector2(3, 18); public static float CatchReach = 12, CatchPlain = .12f; public static int CatchLinks = 2; int catches;
+
+        /// Where someone who ran off toward 'dir' is after dropping 'depth' metres: a run's speed carries on while gravity
+        /// pulls (6t across, 15t² down).
+        static Vector3 FallLine(Vector3 from, Vector3 dir, float depth) => from + dir * (.8f + Wick.Run * Mathf.Sqrt(depth / 15f)) + Vector3.down * depth;
+
+        bool CatchRoute(Zone z, List<PieceDef> defs, Vector3 from, Vector3 dir, int i, int j)
+        {
+            Vector3 L = nodes[j].Land;
+            Vector3 outward = from.Flat().sqrMagnitude > .01f ? from.Flat().normalized : dir;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                int takenMark = taken.Count; var route = new List<Piece>();
+                float below = from.y - L.y, depth = Mathf.Clamp(rng.Range(5f, 12f), 3f, below + 1f);
+                Vector3 at = FallLine(from, dir, depth) + outward * rng.Range(0f, 1.2f) + new Vector3(rng.Range(-.8f, .8f), 0, rng.Range(-.8f, .8f));
+                var cdef = PickWide(defs);
+                // cheap checks before spawning anything: the stop is in plain-hop range, and the spot isn't inside junk
+                if ((L - at).Flat().magnitude > (CatchLinks + 1) * 2.4f + 3f || L.y - at.y > (CatchLinks + 1) * .9f) { Fail("catch-far"); continue; }
+                var guess = new Bounds(at + Vector3.down * cdef.size.z * cdef.scale * .5f, new Vector3(cdef.size.x, cdef.size.z, cdef.size.y) * cdef.scale * .7f);
+                bool hit = false;
+                for (int k = Mathf.Max(0, taken.Count - 400); k < taken.Count && !hit; k++) if (Core(taken[k]).Intersects(guess)) hit = true;
+                if (hit) { Fail("catch-overlap"); continue; }
+                var c = SpawnCatch(cdef, z, at, out var spot, out var sp);
+                if (c == null || !CatchClear(c, spot.p, i, j)) { if (c) Kill(c); continue; }
+                Register(c); route.Add(c);
+                // then straight to the stop if it's a plain hop, or up to two more pieces toward it
+                Vector3 cur = PickDepart(sp, spot, (L - spot.p).Flat().normalized, 3.5f).p; bool ok = false;
+                for (int k = 0; k <= CatchLinks; k++)
+                {
+                    if (PlainHop(cur, L) && ArcClear(cur, L, route, nodes[j].piece)) { ok = true; break; }
+                    if (k == CatchLinks) break;
+                    Vector3 d = (L - cur).Flat(); float dist = d.magnitude; int left = Mathf.Max(1, Mathf.CeilToInt(dist / 2.6f) - 1);
+                    float gap = Mathf.Clamp(dist / (left + 1), 1.0f, 2.2f), dy = Mathf.Clamp((L.y - cur.y) / (left + 1), -2.5f, .8f);
+                    if (!Place(rng.Pick(defs), z, cur, new Vector2(d.x, d.z).normalized, gap, dy, Hop.Jump, out var cp, out var cs, out var csp)) break;
+                    route.Add(cp);
+                    if (!CatchClear(cp, cs.p, i, j, true)) break;
+                    cur = PickDepart(csp, cs, (L - cs.p).Flat().normalized, 3.5f).p;
+                }
+                if (ok)
+                {
+                    foreach (var q in route) { q.phase = rng.Range(0, 10f); ConfigureMech(q); q.Begin(); catchTo[q] = j; }
+                    return true;
+                }
+                foreach (var q in route) { pieces.Remove(q); Kill(q); }
+                taken.RemoveRange(takenMark, taken.Count - takenMark);
+            }
+            return false;
+        }
+
+        /// Wide junk catches more: pick by footprint.
+        PieceDef PickWide(List<PieceDef> defs)
+        {
+            float total = 0; foreach (var d in defs) total += d.size.x * d.size.y * d.scale * d.scale;
+            float pick = rng.Value * total;
+            foreach (var d in defs) { pick -= d.size.x * d.size.y * d.scale * d.scale; if (pick <= 0) return d; }
+            return defs[^1];
+        }
+
+        /// A piece dropped so a roomy spot on its top sits at 'at'.
+        Piece SpawnCatch(PieceDef def, Zone z, Vector3 at, out Kit.Spot spot, out List<Kit.Spot> spots)
+        {
+            spot = default; spots = null;
+            var p = Kit.Spawn(def, z, zoneRoots[z.index], at, rng.Range(0, 360f), def.scale * (1 + rng.Range(-def.scaleVar, def.scaleVar)), true, rng);
+            var sp = Kit.Probe(p);
+            var inner = sp.FindAll(s => s.around >= 7); if (inner.Count == 0) inner = sp.FindAll(s => s.around >= 4);
+            if (inner.Count == 0) { Kill(p); return null; }
+            Vector3 c = p.bounds.center;
+            var best = Best(inner, s => s.around * .2f - (s.p - c).Flat().magnitude - Mathf.Abs(s.p.y - p.bounds.max.y), 0);
+            Vector3 shift = at - best.p;
+            p.transform.position += shift; Physics.SyncTransforms();
+            for (int k = 0; k < sp.Count; k++) { var s = sp[k]; s.p += shift; sp[k] = s; }
+            best.p += shift; p.bounds = Kit.WorldBounds(p);
+            spot = best; spots = sp; return p;
+        }
+
+        /// The catch stays out of the way: not inside other junk, room to stand, and clear of every hop between the stop it
+        /// leads to and the hop above it.
+        bool CatchClear(Piece p, Vector3 spot, int i, int j, bool placed = false)
+        {
+            if (!placed)
+            {
+                var b = Core(p.bounds);
+                for (int k = Mathf.Max(0, taken.Count - 400); k < taken.Count; k++) if (Core(taken[k]).Intersects(b)) { Fail("catch-overlap"); return false; }
+                foreach (var c in Physics.OverlapCapsule(spot + Vector3.up * .4f, spot + Vector3.up * 2.2f, .35f, Wick.Mask, QueryTriggerInteraction.Ignore))
+                    if (!p.colliders.Contains(c)) { Fail("catch-headroom"); return false; }
+            }
+            var pb = p.bounds; pb.Expand(1f);
+            for (int k = Mathf.Max(1, j - 2); k <= i; k++)
+            {
+                Vector3 a = nodes[k - 1].Depart, e = nodes[k].Land;
+                var hb = new Bounds(a, Vector3.zero); hb.Encapsulate(e); hb.Encapsulate(Vector3.Lerp(a, e, .5f) + Vector3.up * 2.6f); hb.Expand(new Vector3(0, 2.4f, 0));
+                if (!hb.Intersects(pb)) continue;
+                if (ArcHits(p, a, e, nodes[k].hop)) { Fail("catch-blocks"); return false; }
+            }
+            return true;
+        }
+
+        static bool PlainHop(Vector3 from, Vector3 to) { float up = to.y - from.y; return (to - from).Flat().magnitude <= 2.4f && up <= 1.0f && up >= -5f; }
+
+        bool ArcClear(Vector3 from, Vector3 to, List<Piece> route, Piece end)
+        {
+            float apex = Mathf.Max(from.y, to.y) + 1.6f;
+            Vector3 mid = Vector3.Lerp(from, to, .5f).WithY(apex);
+            foreach (var (a, b) in new[] { (from + Vector3.up * .6f, mid), (mid, to + Vector3.up * .6f) })
+                foreach (var h in Physics.SphereCastAll(a, .3f, (b - a).normalized, (b - a).magnitude, Wick.Mask, QueryTriggerInteraction.Ignore))
+                {
+                    var hp = Piece.Of(h.collider);
+                    if (hp == end || route.Contains(hp) || Vector3.Distance(h.point, from) < 1.2f) continue;
+                    return false;
+                }
+            return true;
         }
 
         bool SideEmber(Zone z, Node node, List<Kit.Spot> spots, Kit.Spot land, float d)
@@ -517,9 +649,19 @@ namespace MW
             if (!Place(rng.Pick(defs), z, from.p, h, gap, dy, hard ? Hop.Puff : Hop.Jump, out var p, out var spot, out _)) return false;
             p.phase = rng.Range(0, 10f); ConfigureMech(p); p.Begin();
             sideHops.Add((from.p, spot.p, hard ? Hop.Puff : Hop.Jump));
+            catchTo[p] = node.index;   // the way back from an ember is the hop you took to it
             var e = Ember.Make(embers.Count, spot.p + Vector3.up * .75f, Anchor(p, spot), zoneRoots[z.index]);
             embers.Add(e);
             return true;
+        }
+
+        /// Where the sea sends you: not the highest beacon you'd lit below where the fall began, but the one before it, so
+        /// missing everything never costs less than landing on the junk below.
+        public int SeaBeacon(int lit, float fallTop)
+        {
+            int pick = 0;
+            for (int i = 0; i <= Mathf.Min(lit, beacons.Count - 1); i++) if (beacons[i].transform.position.y <= fallTop + 2) pick = i;
+            return Mathf.Max(0, pick - 1);
         }
 
         bool AnyArt(Zone z) { foreach (var d in z.kit) if (Kit.Has(z, d)) return true; return false; }
@@ -554,9 +696,19 @@ namespace MW
 
         /// Hops the test bot couldn't make (listed in Resources/assist.txt) get a stepping stone halfway. This runs after
         /// everything else, on its own random numbers, so it never changes the rest of the course.
+        /// tools/assist.sh builds without stones to find the hops that need them. Kept in the editor session, because
+        /// entering play mode reloads scripts and would clear a plain static.
+        public static bool NoAssists
+        {
+#if UNITY_EDITOR
+            get => UnityEditor.SessionState.GetBool("MW.NoAssists", false); set => UnityEditor.SessionState.SetBool("MW.NoAssists", value);
+#else
+            get => false; set { }
+#endif
+        }
         void Assists()
         {
-            var txt = Resources.Load<TextAsset>("assist"); if (!txt) return;
+            var txt = Resources.Load<TextAsset>("assist"); if (!txt || NoAssists) return;
             var keep = rng;
             foreach (var line in txt.text.Split('\n'))
             {
