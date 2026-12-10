@@ -15,6 +15,7 @@ Shader "MW/Prop"
         _Vary("Per-part Variation", Range(0,1)) = .1
         _Local("Object-space detail", Range(0,1)) = 0
         _Flash("Flash", Range(0,1)) = 0
+        _Fade("Camera Fade", Range(0,1)) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull", Float) = 2
     }
     SubShader
@@ -23,9 +24,19 @@ Shader "MW/Prop"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
-        half4 _Color, _Emission, _WearColor; float _Metallic, _Smooth, _BumpAmt, _Tile, _Grunge, _Wear, _Vary, _Local, _Flash, _Cull;
+        half4 _Color, _Emission, _WearColor; float _Metallic, _Smooth, _BumpAmt, _Tile, _Grunge, _Wear, _Vary, _Local, _Flash, _Cull, _Fade;
         CBUFFER_END
         struct A { float4 pos : POSITION; float3 n : NORMAL; float4 c : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+        // Screen-door fade for junk between Wick and the camera (CameraRig): a 4x4 ordered pattern drops pixels as _Fade
+        // rises, so there's nothing to sort. Only the _MW_FADE copy of a material the rig swaps in carries the discard,
+        // so the normal opaque props keep early-z and tile GPUs' hidden-surface removal.
+        static const float MWBayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        void MWDither(float4 cs)
+        {
+            #if defined(_MW_FADE)
+            uint2 q = (uint2)cs.xy & 3u; clip((MWBayer[q.y * 4 + q.x] + .5) / 16 - _Fade);
+            #endif
+        }
         ENDHLSL
         Pass
         {
@@ -45,6 +56,7 @@ Shader "MW/Prop"
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_local_fragment _ _MW_FADE
             #include "MWLighting.hlsl"
             TEXTURE2D(_Bump); SAMPLER(sampler_Bump); TEXTURE2D(_MW_Grunge); SAMPLER(sampler_MW_Grunge);
             struct Vy { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float3 n : TEXCOORD1; float4 c : COLOR; float3 lp : TEXCOORD2; float3 ln : TEXCOORD3; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -55,7 +67,7 @@ Shader "MW/Prop"
             }
             half4 F(Vy i, bool ff : SV_IsFrontFace) : SV_Target
             {
-                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_INSTANCE_ID(i); MWDither(i.cs);
                 half3 n = normalize(i.n) * (ff ? 1 : -1); bool loc = _Local > .5; float3 p = (loc ? i.lp : i.ws) * _Tile; half3 tn = loc ? normalize(i.ln) : n;
                 // triplanar, but a projection that barely shows is skipped (most surfaces face one axis), so the
                 // gradients are taken once up front and every sample uses them
@@ -121,8 +133,9 @@ Shader "MW/Prop"
             #pragma vertex V
             #pragma fragment F
             #pragma multi_compile_instancing
+            #pragma multi_compile_local_fragment _ _MW_FADE
             float4 V(A v) : SV_POSITION { UNITY_SETUP_INSTANCE_ID(v); return TransformObjectToHClip(v.pos.xyz); }
-            half4 F(float4 c : SV_POSITION) : SV_Target { return c.z; }
+            half4 F(float4 c : SV_POSITION) : SV_Target { MWDither(c); return c.z; }
             ENDHLSL
         }
         Pass
@@ -133,9 +146,10 @@ Shader "MW/Prop"
             #pragma vertex V
             #pragma fragment F
             #pragma multi_compile_instancing
+            #pragma multi_compile_local_fragment _ _MW_FADE
             struct Vy { float4 cs : SV_POSITION; float3 n : TEXCOORD0; };
             Vy V(A v) { Vy o; UNITY_SETUP_INSTANCE_ID(v); o.n = TransformObjectToWorldNormal(v.n); o.cs = TransformObjectToHClip(v.pos.xyz); return o; }
-            half4 F(Vy i) : SV_Target { return half4(NormalizeNormalPerPixel(i.n), 0); }
+            half4 F(Vy i) : SV_Target { MWDither(i.cs); return half4(NormalizeNormalPerPixel(i.n), 0); }
             ENDHLSL
         }
         Pass
@@ -145,6 +159,7 @@ Shader "MW/Prop"
             #pragma target 3.5
             #pragma vertex V
             #pragma fragment F
+            #pragma multi_compile_local_fragment _ _MW_FADE
             struct M { float3 pos : POSITION; float3 old : TEXCOORD4; }; struct Vy { float4 cs : SV_POSITION; float4 now : TEXCOORD0; float4 was : TEXCOORD1; };
             Vy V(M v)
             {
@@ -153,7 +168,7 @@ Shader "MW/Prop"
             }
             half4 F(Vy i) : SV_Target
             {
-                if (unity_MotionVectorsParams.y == 0) return 0; float2 d = i.now.xy / i.now.w - i.was.xy / i.was.w;
+                MWDither(i.cs); if (unity_MotionVectorsParams.y == 0) return 0; float2 d = i.now.xy / i.now.w - i.was.xy / i.was.w;
                 #if UNITY_UV_STARTS_AT_TOP
                 d.y = -d.y;
                 #endif
