@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -17,9 +18,11 @@ namespace MW.EditorTools
         {
             PlayerSettings.companyName = "Saltlantern";
             PlayerSettings.productName = "Moonwick";
-            PlayerSettings.bundleVersion = "1.0";
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,
-                                                    "com.nearbycoder.moonwick");
+            PlayerSettings.bundleVersion = Version();
+            PlayerSettings.macOS.buildNumber = BuildNumber().ToString();
+            foreach (var t in new[] { UnityEditor.Build.NamedBuildTarget.Standalone, UnityEditor.Build.NamedBuildTarget.iOS,
+                                      UnityEditor.Build.NamedBuildTarget.Android })
+                PlayerSettings.SetApplicationIdentifier(t, BundleId);
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
             PlayerSettings.defaultScreenWidth = 1920;
@@ -29,6 +32,43 @@ namespace MW.EditorTools
             PlayerSettings.SplashScreen.show = false;
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIcon.png");
             if (icon) PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+        }
+
+        public const string BundleId = "com.nearbycoder.moonwick";
+
+        /// The version people see. MW_VERSION wins; otherwise it comes from `git describe`: a tag v1.2 with 5 commits on
+        /// top makes 1.2.5, and with no tag yet it's 0.9.<commits>, a pre-release.
+        public static string Version()
+        {
+            string v = Environment.GetEnvironmentVariable("MW_VERSION");
+            if (!string.IsNullOrEmpty(v)) return v;
+            string d = Git("describe --tags --match v[0-9]* --long");
+            var m = System.Text.RegularExpressions.Regex.Match(d ?? "", @"^v([0-9.]+)-([0-9]+)-g");
+            if (m.Success) return m.Groups[2].Value == "0" ? m.Groups[1].Value : m.Groups[1].Value + "." + m.Groups[2].Value;
+            string n = Git("rev-list --count HEAD");
+            return string.IsNullOrEmpty(n) ? "1.0" : "0.9." + n;
+        }
+
+        /// The build number stores compare: MW_BUILD, or the number of commits, which only goes up.
+        public static int BuildNumber()
+        {
+            if (int.TryParse(Environment.GetEnvironmentVariable("MW_BUILD"), out int b)) return b;
+            return int.TryParse(Git("rev-list --count HEAD"), out b) ? b : 1;
+        }
+
+        static string Git(string args)
+        {
+            try
+            {
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", args)
+                {
+                    RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+                    WorkingDirectory = Path.GetFullPath(Path.Combine(Application.dataPath, ".."))
+                });
+                string o = p.StandardOutput.ReadToEnd().Trim(); p.WaitForExit(5000);
+                return p.ExitCode == 0 ? o : null;
+            }
+            catch { return null; }
         }
 
         [MenuItem("Moonwick/Set up project")]

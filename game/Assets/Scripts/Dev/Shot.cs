@@ -6,11 +6,16 @@ namespace MW
     /// Renders the main camera (and the UI, if asked) to a PNG. Works in a batch-mode editor where screen capture doesn't.
     public static class Shot
     {
+        /// The samples per pixel the current render pipeline draws with. A target with a different count makes URP's
+        /// render pass fail on tile-based GPUs (phones), so offscreen pictures use the same.
+        public static int Msaa => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset u
+            ? Mathf.Max(1, u.msaaSampleCount) : 1;
+
         public static string Take(string path, bool ui = true, int w = 1920, int h = 1080)
         {
             var cam = Camera.main; if (!cam) return "no camera";
             var canvas = Ui.I ? Ui.I.GetComponent<Canvas>() : null;
-            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
+            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = Msaa };
             var old = cam.targetTexture;
             if (canvas && ui) { canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam; canvas.planeDistance = cam.nearClipPlane + .05f; Canvas.ForceUpdateCanvases(); }
             cam.targetTexture = rt; cam.Render(); cam.targetTexture = old;

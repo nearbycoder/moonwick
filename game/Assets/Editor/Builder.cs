@@ -24,6 +24,16 @@ namespace MW.EditorTools
 
         [MenuItem("Moonwick/Build/Mac")]
         public static void Mac() => Player(BuildTarget.StandaloneOSX, "Moonwick.app");
+        /// For checking determinism: the Mac app built with IL2CPP, as phones are, into Mac-IL2CPP/. MW_IL2CPP_ARGS passes
+        /// extra arguments to il2cpp (for example --compiler-flags=-ffp-contract=off).
+        public static void MacIl2cpp()
+        {
+            il2cpp = true;
+            try { Player(BuildTarget.StandaloneOSX, "Mac-IL2CPP/Moonwick.app"); }
+            finally { il2cpp = false; PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x); }
+        }
+        static bool il2cpp;
+
         [MenuItem("Moonwick/Build/Windows")]
         public static void Windows() => Player(BuildTarget.StandaloneWindows64, "Windows/Moonwick.exe");
         [MenuItem("Moonwick/Build/Linux")]
@@ -47,14 +57,14 @@ namespace MW.EditorTools
         {
             bool sim = Environment.GetEnvironmentVariable("MW_SIM") == "1";
             var ios = NamedBuildTarget.iOS;
-            PlayerSettings.SetApplicationIdentifier(ios, "com.nearbycoder.moonwick");
+            PlayerSettings.SetApplicationIdentifier(ios, ProjectSetup.BundleId);
             PlayerSettings.SetScriptingBackend(ios, ScriptingImplementation.IL2CPP);
             PlayerSettings.iOS.sdkVersion = sim ? iOSSdkVersion.SimulatorSDK : iOSSdkVersion.DeviceSDK;
             PlayerSettings.iOS.simulatorSdkArchitecture = AppleMobileArchitectureSimulator.ARM64;
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
             PlayerSettings.iOS.appleDeveloperTeamID = Environment.GetEnvironmentVariable("MW_TEAM") ?? "";
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
-            PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("MW_BUILD") ?? "1";
+            PlayerSettings.iOS.buildNumber = ProjectSetup.BuildNumber().ToString();
             // Apple's icons are square and solid. They round the corners themselves.
             var square = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconSquare.png");
             foreach (var kind in PlayerSettings.GetSupportedIconKinds(ios))
@@ -82,10 +92,10 @@ namespace MW.EditorTools
         public static void Android()
         {
             var android = NamedBuildTarget.Android;
-            PlayerSettings.SetApplicationIdentifier(android, "com.nearbycoder.moonwick");
+            PlayerSettings.SetApplicationIdentifier(android, ProjectSetup.BundleId);
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.Android.bundleVersionCode = int.Parse(Environment.GetEnvironmentVariable("MW_BUILD") ?? "1");
+            PlayerSettings.Android.bundleVersionCode = ProjectSetup.BuildNumber();
             PlayerSettings.Android.splitApplicationBinary = false;
             EditorUserBuildSettings.buildAppBundle = false; // one file people can install themselves
             string keystore = Environment.GetEnvironmentVariable("MW_KEYSTORE");
@@ -101,14 +111,15 @@ namespace MW.EditorTools
             var back = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidBack.png");
             var front = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidFront.png");
             var square = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconSquare.png");
+            var round = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidRound.png");
             foreach (var kind in PlayerSettings.GetSupportedIconKinds(android))
             {
                 var icons = PlayerSettings.GetPlatformIcons(android, kind);
                 foreach (var icon in icons)
                     if (icon.maxLayerCount == 2)
                         icon.SetTextures(back, front); // adaptive: background, then Wick
-                    else
-                        icon.SetTextures(square);
+                    else // Android 7.1's launchers: a ready-cut circle for the round slot, the square tile for the rest
+                        icon.SetTextures(kind.ToString().Contains("Round") ? round : square);
                 PlayerSettings.SetPlatformIcons(android, kind, icons);
             }
             Sideways();
@@ -164,7 +175,8 @@ namespace MW.EditorTools
                           "Hidden/Universal Render Pipeline/GaussianDepthOfField");
             var group = BuildPipeline.GetBuildTargetGroup(target);
             if (group == BuildTargetGroup.Standalone)
-                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, il2cpp ? ScriptingImplementation.IL2CPP : ScriptingImplementation.Mono2x);
+            PlayerSettings.SetAdditionalIl2CppArgs(Environment.GetEnvironmentVariable("MW_IL2CPP_ARGS") ?? "");
             // Joining the scenery into big meshes saves little on a modern card and makes the download far larger.
             typeof(PlayerSettings)
                 .GetMethod("SetBatchingForPlatform", BindingFlags.Static | BindingFlags.NonPublic)
@@ -179,6 +191,15 @@ namespace MW.EditorTools
                                                                        target = target, targetGroup = group,
                                                                        options = Dev ? BuildOptions.Development : BuildOptions.None });
             Dev = false;
+            // The version and build numbers come from git for each build; the project keeps neutral ones, so building
+            // doesn't leave ProjectSettings changed.
+            string built = $"{PlayerSettings.bundleVersion} build {ProjectSetup.BuildNumber()}";
+            PlayerSettings.bundleVersion = "1.0";
+            PlayerSettings.macOS.buildNumber = "0";
+            PlayerSettings.iOS.buildNumber = "1";
+            PlayerSettings.Android.bundleVersionCode = 1;
+            AssetDatabase.SaveAssets();
+            Debug.Log("MW VERSION " + built);
             Debug.Log(
                 $"MW BUILD {target} {r.summary.result} {r.summary.totalSize / 1000000}MB errors {r.summary.totalErrors} time {r.summary.totalTime}");
             if (r.summary.result != BuildResult.Succeeded && Application.isBatchMode) EditorApplication.Exit(3);

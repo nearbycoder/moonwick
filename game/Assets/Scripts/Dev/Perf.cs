@@ -8,7 +8,7 @@ namespace MW
     {
         public static string Measure(int n = 10)
         {
-            var cam = Camera.main; var rt = new RenderTexture(1920, 1080, 24); var tex = new Texture2D(8, 8, TextureFormat.RGB24, false);
+            var cam = Camera.main; var rt = new RenderTexture(1920, 1080, 24) { antiAliasing = Shot.Msaa }; var tex = new Texture2D(8, 8, TextureFormat.RGB24, false);
             var old = cam.targetTexture; cam.targetTexture = rt;
             cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 8, 8), 0, 0); tex.Apply();
             var sw = Stopwatch.StartNew();
