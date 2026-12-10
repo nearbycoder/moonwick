@@ -30,6 +30,7 @@ namespace MW
             Time.captureDeltaTime = 1 / 60f; Application.targetFrameRate = -1; QualitySettings.vSyncCount = 0;
             Application.logMessageReceived += Heard;
             g.Begin(true);
+            { var st = Save.Data.settings; st.speed = st.heat = st.freeRecall = st.nextStop = 0; g.ApplySettings(); }   // assists change what these cases expect
             yield return Frames(5);
 
             yield return Step("pieces", Pieces());
@@ -229,6 +230,7 @@ namespace MW
             bool first = g.state == Game.State.Ending;
             yield return Frames(60);
             g.Begin(true);
+            { var st = Save.Data.settings; st.speed = st.heat = st.freeRecall = st.nextStop = 0; g.ApplySettings(); }   // assists change what these cases expect
             g.Goto(by, -90);
             f = 0; while (g.state != Game.State.Ending && f < 2) { yield return null; f++; }
             Report("newclimb", first && g.state == Game.State.Ending, $"first ending {first}, second {(g.state == Game.State.Ending ? "began after " + f + " frames" : "never began")}");

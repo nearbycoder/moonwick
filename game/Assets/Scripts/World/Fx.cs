@@ -10,7 +10,7 @@ namespace MW
         public static float T;    // mechanic clock; frozen while paused
         void Update()
         {
-            if (Game.I && Game.I.state == Game.State.Loading) return;   // the course is laid out with everything at rest
+            if (Game.I && Game.I.state == Game.State.Loading || Kit.Building) return;   // the course is laid out with everything at rest
             float dt = Mathf.Min(Time.deltaTime, 1 / 30f);
             T += dt;
             var list = Piece.Active;
@@ -25,6 +25,30 @@ namespace MW
             }
             Gust.Tick(T, dt);
             Physics.SyncTransforms();
+            NearShadows();
+        }
+
+        /// Phones draw shadows only within 24 m, but every piece of the spire between the sun and that patch still gets
+        /// drawn into the shadow map. So on phones only junk within ShadowReach of Wick casts; 400 pieces are looked at
+        /// each frame, which goes round the whole course every few frames. Computers put everything back.
+        public static float ShadowReach = 36;
+        static int shadowAt; static bool anyOff;
+        static void NearShadows()
+        {
+            var g = Game.I; if (!g || !g.course || !g.wick) return;
+            var ps = g.course.pieces; bool phone = Gfx.Phone;
+            if (ps.Count == 0 || !phone && !anyOff) return;
+            Vector3 w = g.wick.transform.position; float reach2 = ShadowReach * ShadowReach;
+            for (int k = Mathf.Min(ps.Count, 400); k > 0; k--)
+            {
+                if (shadowAt >= ps.Count) { shadowAt = 0; if (!phone) { anyOff = false; return; } }
+                var p = ps[shadowAt++]; if (!p || p.def.role == Role.Deco) continue;
+                bool cast = !phone || p.bounds.SqrDistance(w) < reach2;
+                if (cast == p.casting) continue;
+                p.casting = cast; if (!cast) anyOff = true;
+                var mode = cast ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                foreach (var r in p.renderers) if (r) r.shadowCastingMode = mode;
+            }
         }
     }
 

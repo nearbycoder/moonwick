@@ -47,7 +47,8 @@ Shader "MW/Prop"
             #pragma vertex V
             #pragma fragment F
             #pragma multi_compile_instancing
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS_CASCADE
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE   // one cascade (Low, Phone) or several
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_HIGH
@@ -109,6 +110,7 @@ Shader "MW/Prop"
             #pragma vertex V
             #pragma fragment F
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             float3 _LightDirection, _LightPosition;
@@ -134,6 +136,7 @@ Shader "MW/Prop"
             #pragma fragment F
             #pragma multi_compile_instancing
             #pragma multi_compile_local_fragment _ _MW_FADE
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
             float4 V(A v) : SV_POSITION { UNITY_SETUP_INSTANCE_ID(v); return TransformObjectToHClip(v.pos.xyz); }
             half4 F(float4 c : SV_POSITION) : SV_Target { MWDither(c); return c.z; }
             ENDHLSL
@@ -147,6 +150,7 @@ Shader "MW/Prop"
             #pragma fragment F
             #pragma multi_compile_instancing
             #pragma multi_compile_local_fragment _ _MW_FADE
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
             struct Vy { float4 cs : SV_POSITION; float3 n : TEXCOORD0; };
             Vy V(A v) { Vy o; UNITY_SETUP_INSTANCE_ID(v); o.n = TransformObjectToWorldNormal(v.n); o.cs = TransformObjectToHClip(v.pos.xyz); return o; }
             half4 F(Vy i) : SV_Target { MWDither(i.cs); return half4(NormalizeNormalPerPixel(i.n), 0); }
@@ -159,11 +163,13 @@ Shader "MW/Prop"
             #pragma target 3.5
             #pragma vertex V
             #pragma fragment F
+            #pragma multi_compile_instancing
             #pragma multi_compile_local_fragment _ _MW_FADE
-            struct M { float3 pos : POSITION; float3 old : TEXCOORD4; }; struct Vy { float4 cs : SV_POSITION; float4 now : TEXCOORD0; float4 was : TEXCOORD1; };
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DOTS.hlsl"
+            struct M { float3 pos : POSITION; float3 old : TEXCOORD4; UNITY_VERTEX_INPUT_INSTANCE_ID }; struct Vy { float4 cs : SV_POSITION; float4 now : TEXCOORD0; float4 was : TEXCOORD1; };
             Vy V(M v)
             {
-                Vy o; o.cs = TransformObjectToHClip(v.pos); o.now = mul(_NonJitteredViewProjMatrix, mul(UNITY_MATRIX_M, float4(v.pos, 1)));
+                Vy o; UNITY_SETUP_INSTANCE_ID(v); o.cs = TransformObjectToHClip(v.pos); o.now = mul(_NonJitteredViewProjMatrix, mul(UNITY_MATRIX_M, float4(v.pos, 1)));
                 o.was = mul(_PrevViewProjMatrix, mul(UNITY_PREV_MATRIX_M, float4(unity_MotionVectorsParams.x == 1 ? v.old : v.pos, 1))); return o;
             }
             half4 F(Vy i) : SV_Target

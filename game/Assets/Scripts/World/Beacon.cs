@@ -29,13 +29,13 @@ namespace MW
             }
             else
             {
-                var s = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(s.GetComponent<Collider>());
+                var s = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Kit.Unsolid(s.GetComponent<Collider>());
                 s.transform.SetParent(g.transform, false); s.transform.localScale = new Vector3(.6f, .5f, .6f); s.transform.localPosition = Vector3.up * .5f;
                 s.GetComponent<Renderer>().sharedMaterial = Kit.StandIn(new Color(.7f, .7f, .72f));
             }
             if (b.flame) { b.flameScale = b.flame.localScale; b.flame.gameObject.SetActive(false); }
             haloMat ??= new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.5f, .5f) };
-            var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(h.GetComponent<Collider>());
+            var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Kit.Unsolid(h.GetComponent<Collider>());
             h.transform.SetParent(g.transform, false); h.transform.localPosition = Vector3.up * .85f; h.transform.localScale = Vector3.one * 1.6f;
             b.halo = h.GetComponent<Renderer>(); b.halo.sharedMaterial = haloMat; b.halo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; b.halo.enabled = false;
             b.glow = new GameObject("Light").AddComponent<Light>(); b.glow.transform.SetParent(g.transform, false); b.glow.transform.localPosition = Vector3.up * .9f;
@@ -67,6 +67,7 @@ namespace MW
 
         void Update()
         {
+            if (Kit.Building) return;   // still at rest while the course is laid out
             if (anchor) transform.position = anchor.TransformPoint(local);
             if (Time.frameCount != frame) { frame = Time.frameCount; Manage(); }
             if (lit)
@@ -257,7 +258,7 @@ namespace MW
             var prefab = Kit.Load("shared", "ember");
             e.spin = new GameObject("spin").transform; e.spin.SetParent(g.transform, false);
             if (prefab) Instantiate(prefab, e.spin, false).transform.localScale = Vector3.one * 1.4f;
-            var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(h.GetComponent<Collider>());
+            var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Kit.Unsolid(h.GetComponent<Collider>());
             h.transform.SetParent(e.spin, false); h.transform.localPosition = Vector3.up * .25f; h.transform.localScale = Vector3.one * .9f;
             glowMat ??= new Material(Shader.Find("MW/Glow")) { name = "Ember glow", color = new Color(3f, 1.1f, .3f) };
             h.GetComponent<Renderer>().sharedMaterial = glowMat;
@@ -268,6 +269,7 @@ namespace MW
         }
         void Update()
         {
+            if (Kit.Building) return;
             if (anchor) transform.position = anchor.TransformPoint(local);
             // its little light only matters close up: checked every 10th frame, staggered so they don't all check at once
             if ((Time.frameCount + id) % 10 == 0) { var cam = Camera.main; bool on = cam && (cam.transform.position - transform.position).sqrMagnitude < 30 * 30; if (lamp.enabled != on) lamp.enabled = on; }

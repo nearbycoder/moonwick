@@ -30,6 +30,10 @@ namespace MW.EditorTools
             PlayerSettings.resizableWindow = true;
             PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
             PlayerSettings.SplashScreen.show = false;
+            // colliders on meshes in the build are cooked when it's made, not when it loads
+            PlayerSettings.bakeCollisionMeshes = true;
+            PlayerSettings.enableFrameTimingStats = true;   // phones size their picture by the real CPU and GPU time
+            NameLayer(8, "Small");
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIcon.png");
             if (icon) PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
         }
@@ -206,8 +210,7 @@ namespace MW.EditorTools
             AssetDatabase.DeleteAsset(rpPath);
             AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(web), rpPath);
             var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(rpPath);
-            rp.msaaSampleCount = 4;
-            rp.shadowDistance = 24;
+            PhoneLook(rp);
             rp.shadowCascadeCount = 1;
             rp.mainLightShadowmapResolution = 2048;
             rp.supportsCameraDepthTexture = false;
@@ -216,6 +219,36 @@ namespace MW.EditorTools
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(rp);
             return rp;
+        }
+
+        /// The phone picture: drawn at three quarters of the screen (the game moves it between 55% and 85% to hold 60
+        /// frames a second) and scaled up with FSR, which keeps edges sharp; four-sample MSAA, which phone chips resolve
+        /// on the chip almost for free; and shadows only near Wick.
+        public static void PhoneLook(UniversalRenderPipelineAsset rp)
+        {
+            rp.msaaSampleCount = 4;
+            rp.renderScale = .75f;
+            rp.upscalingFilter = UpscalingFilterSelection.FSR;
+            rp.fsrOverrideSharpness = true; rp.fsrSharpness = .5f;
+            rp.shadowDistance = 24;
+            // the same junk model repeated up the tower is drawn as one instanced batch
+            rp.gpuResidentDrawerMode = GPUResidentDrawerMode.InstancedDrawing;
+            var gs = new SerializedObject(GraphicsSettings.GetGraphicsSettings());   // 'BatchRendererGroup Variants: Keep All'
+            gs.FindProperty("m_BrgStripping").intValue = (int)UnityEditor.Rendering.BatchRendererGroupStrippingMode.KeepAll; gs.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(rp);
+        }
+        [MenuItem("Moonwick/Set up phone look")]
+        public static void PhoneOnly()
+        {
+            PhoneLook(AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Phone_URP.asset"));
+            PlayerSettings.bakeCollisionMeshes = true; PlayerSettings.enableFrameTimingStats = true; NameLayer(8, "Small");
+            AssetDatabase.SaveAssets();
+        }
+        static void NameLayer(int i, string name)
+        {
+            var tm = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+            var layers = tm.FindProperty("layers"); if (layers == null || layers.arraySize <= i) return;
+            layers.GetArrayElementAtIndex(i).stringValue = name; tm.ApplyModifiedPropertiesWithoutUndo();
         }
 
         /// Four desktop graphics levels, from everything on to what an old laptop can draw sixty times a second. Each has its

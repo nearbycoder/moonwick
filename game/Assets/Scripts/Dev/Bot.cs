@@ -21,6 +21,7 @@ namespace MW
         readonly Dictionary<string, int[]> byZone = new Dictionary<string, int[]>();
 
         public static bool Verbose; public static int From = -1, To = -1; public static string Out; public static bool Running;
+        public static List<int> Hops;   // only these hops (by the index of the stop you land on), instead of From..To
         IEnumerator Start()
         {
             Running = true;
@@ -31,7 +32,9 @@ namespace MW
             b = Mathf.Min(b, c.nodes.Count - 1);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Sfx.Count.Clear(); Piece.IcicleKnocks = Piece.IcicleDrops = Piece.HornBlasts = 0; Gust.Cycles = 0; int gustWaits = 0;
-            for (int i = a; i < b; i++)
+            var list = new List<int>(); if (Hops != null) foreach (var h in Hops) { if (h >= 1 && h < c.nodes.Count) list.Add(h - 1); } else for (int i = a; i < b; i++) list.Add(i);
+            if (Hops != null) { a = 0; b = list.Count; }
+            foreach (int i in list)
             {
                 from = c.nodes[i]; to = c.nodes[i + 1];
                 bool pass = false; int used = 0; string last = "";

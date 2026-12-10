@@ -14,7 +14,7 @@ namespace MW
         Sfx.Loop floatHiss, fallWind, slide;
         // landing marker: a soft spot of lantern light where Wick will come down. With the sun a few degrees above the
         // horizon his real shadow lands metres to the side, so without this you judge depth by perspective alone.
-        public static bool Marker = true;   // stands in for Settings.marker until its menu row arrives (iteration 18)
+        public static bool Marker = true;   // Settings.marker (Controls > Landing marker), set in Game.ApplySettings
         public static int AirFrames, AirHits;          // airborne frames (in airtimes that ended on something) and how many had a marker
         public static int AllAirFrames, AllAirHits;    // the same over every airtime, falls into the sea included
         MeshRenderer markR, ringR; Mesh markMesh, ringMesh; readonly Color[] markCols = new Color[4], ringCols = new Color[4];
