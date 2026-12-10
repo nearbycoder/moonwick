@@ -82,6 +82,15 @@ def mac(sq):
     return out
 
 
+def round_icon(sq):
+    """The legacy round launcher icon: the square tile cut to a circle 44/48 of the canvas, antialiased."""
+    n = 512; d = round(n * 44 / 48); off = (n - d) // 2
+    mask = Image.new('L', (d * 4, d * 4)); ImageDraw.Draw(mask).ellipse([0, 0, d * 4 - 1, d * 4 - 1], fill=255)
+    tile = sq.resize((d, d), Image.LANCZOS); tile.putalpha(mask.resize((d, d), Image.LANCZOS))
+    out = Image.new('RGBA', (n, n), (0, 0, 0, 0)); out.alpha_composite(tile, (off, off))
+    return out
+
+
 def main(path):
     head = Image.open(path).convert('RGBA')
     os.makedirs(PREVIEW, exist_ok=True)
@@ -95,6 +104,8 @@ def main(path):
     back = Image.fromarray(sky(n).astype(np.uint8), 'RGB').convert('RGBA')
     back = Image.alpha_composite(back, bloom(front)).convert('RGB')
     back.save(os.path.join(ART, 'AppIconAndroidBack.png')); front.save(os.path.join(ART, 'AppIconAndroidFront.png'))
+    # Android 7.1 (API 25) has no adaptive icons: its round launchers take a ready-cut circle, 44 dp across in 48 dp
+    round_icon(sq).save(os.path.join(ART, 'AppIconAndroidRound.png'))
     # previews: the tile at the sizes people see, and the adaptive icon cut to a circle and a squircle
     sheet = Image.new('RGBA', (1024 + 432 + 40, 1024), (40, 40, 48, 255))
     sheet.alpha_composite(mac(sq))

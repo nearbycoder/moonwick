@@ -111,14 +111,15 @@ namespace MW.EditorTools
             var back = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidBack.png");
             var front = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidFront.png");
             var square = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconSquare.png");
+            var round = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconAndroidRound.png");
             foreach (var kind in PlayerSettings.GetSupportedIconKinds(android))
             {
                 var icons = PlayerSettings.GetPlatformIcons(android, kind);
                 foreach (var icon in icons)
                     if (icon.maxLayerCount == 2)
                         icon.SetTextures(back, front); // adaptive: background, then Wick
-                    else
-                        icon.SetTextures(square);
+                    else // Android 7.1's launchers: a ready-cut circle for the round slot, the square tile for the rest
+                        icon.SetTextures(kind.ToString().Contains("Round") ? round : square);
                 PlayerSettings.SetPlatformIcons(android, kind, icons);
             }
             Sideways();
