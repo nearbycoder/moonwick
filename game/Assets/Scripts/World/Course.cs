@@ -1,0 +1,519 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MW
+{
+    public enum Hop { Start, Jump, Puff, Float, Bounce, Lift }
+
+    /// One stop on the climb: where you land on a piece, and where you leave it for the next.
+    public class Node
+    {
+        public int index; public Piece piece; public Zone zone; public Hop hop;
+        public Transform landOn, departOn; public Vector3 landLocal, departLocal;
+        public Vector3 Land => landOn ? landOn.TransformPoint(landLocal) : landLocal;
+        public Vector3 Depart => departOn ? departOn.TransformPoint(departLocal) : departLocal;
+        public int beacon = -1; public float gap, dy;
+    }
+
+    /// Builds the whole spire from a fixed seed. It knows how far Wick can jump, so it lays a main path of reachable hops
+    /// that spirals and wanders up through all twelve zones, with beacons, side branches to embers, junk below the hard
+    /// jumps to catch falls, and scenery.
+    public class Course : MonoBehaviour
+    {
+        public static Course I;
+        public const uint Seed = 20261210;
+        public readonly List<Node> nodes = new List<Node>();
+        public readonly List<Beacon> beacons = new List<Beacon>();
+        public readonly List<Ember> embers = new List<Ember>();
+        public readonly List<Piece> pieces = new List<Piece>();
+        public Transform[] zoneRoots;
+        public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
+        public float progress; public string status = "";
+        Rng rng;
+        readonly Dictionary<string, int> fails = new Dictionary<string, int>();
+        // where we're leaving from: the spots of the piece we stand on, so each try can leave from the side it heads to
+        List<Kit.Spot> fromSpots; Kit.Spot fromLand; float fromWalk; Vector3 usedDepart;
+        void Fail(string k) => fails[k] = fails.GetValueOrDefault(k) + 1;
+        readonly List<Bounds> taken = new List<Bounds>();
+        float spiralSign = 1, targetRadius = 14; int segmentLeft;
+
+        void Awake() { I = this; }
+
+        public IEnumerator Build()
+        {
+            rng = new Rng(Seed);
+            zoneRoots = new Transform[Zones.All.Count];
+            for (int i = 0; i < zoneRoots.Length; i++) { zoneRoots[i] = new GameObject(Zones.All[i].id).transform; zoneRoots[i].SetParent(transform, false); }
+
+            // the broken lighthouse on the rocks, where it starts
+            var z0 = Zones.All[0];
+            var start = Kit.Spawn(new PieceDef("lighthouse_base", Role.Big, Surf.Stone, new Vector3(10, 10, 9), Prim.Cyl) { tilt = 0 }, z0, zoneRoots[0], Vector3.zero, 0, 1, true, rng);
+            Register(start);
+            var spots = Kit.Probe(start);
+            Vector3 topCentre = start.bounds.center.WithY(start.bounds.max.y);
+            var land = Best(spots, s => s.p.y * 3 - (s.p - topCentre).Flat().magnitude, 8);   // the top deck, near the middle
+            var n0 = NewNode(start, z0, Hop.Start, land, land);
+            AddBeacon(n0, spots, land.p);
+            Vector2 headingDir = new Vector2(1, 0);
+            Vector3 depart = PickDepart(spots, land, Dir(headingDir), 4f).p;
+            n0.departOn = Anchor(start, land); n0.departLocal = n0.departOn ? n0.departOn.InverseTransformPoint(depart) : depart;
+            HarbourDressing(z0);
+
+            int sinceBeacon = 0, sinceEmber = 0, built = 0;
+            for (int zi = 0; zi < Zones.All.Count; zi++)
+            {
+                var z = Zones.All[zi];
+                int inZone = 0;
+                while (true)
+                {
+                    float y = nodes[^1].Land.y;
+                    if (y >= z.y1 && inZone > 4) break;
+                    float prog = Mathf.Clamp01((y - z.y0) / (z.y1 - z.y0));
+                    float d = Mathf.Clamp01(z.difficulty + prog * .22f - (inZone < 6 ? .15f : 0));
+                    bool first = inZone == 0, wantBeacon = !first && sinceBeacon >= 16 && prog < .92f;
+                    var prev = nodes[^1];
+                    var def = PickDef(z, first || wantBeacon, prev, inZone);
+                    // how do we get there?
+                    Hop hop; float gap, dy;
+                    PlanHop(z, prev, d, first, out hop, out gap, out dy);
+                    headingDir = NextHeading(depart, headingDir, z);
+                    if (!Place(def, z, depart, headingDir, gap, dy, hop, out var piece, out var landSpot, out var pspots, true))
+                    {
+                        // try a plain hop with an easy piece before giving up on this step
+                        def = PickDef(z, true, prev, inZone); hop = Hop.Jump; gap = 1.4f; dy = .4f;
+                        if (!Place(def, z, depart, Rotate(headingDir, 60 * spiralSign), gap, dy, hop, out piece, out landSpot, out pspots, true))
+                        { Debug.LogWarning($"MW course: stuck at node {nodes.Count} in {z.id}, forcing a step"); usedDepart = depart; ForceStep(z, depart, headingDir, out piece, out landSpot, out pspots); hop = Hop.Jump; }
+                    }
+                    if (fromSpots != null && (usedDepart - depart).sqrMagnitude > .01f)
+                    {
+                        // the hop left from another side of the last piece than we first thought
+                        var dspot = Best(fromSpots, s => -(s.p - usedDepart).sqrMagnitude, 0);
+                        prev.departOn = Anchor(prev.piece, dspot); prev.departLocal = prev.departOn ? prev.departOn.InverseTransformPoint(usedDepart) : usedDepart;
+                    }
+                    var node = NewNode(piece, z, hop, landSpot, landSpot);
+                    node.gap = gap; node.dy = dy;
+                    inZone++; sinceBeacon++; sinceEmber++; built++;
+                    if (first || wantBeacon) { AddBeacon(node, pspots, landSpot.p); sinceBeacon = 0; }
+                    // where we leave from
+                    var nextDir = NextHeadingPeek(landSpot.p, headingDir, z);
+                    var dep = PickDepart(pspots, landSpot, Dir(nextDir), piece.def.role == Role.Big ? 5.5f : 3.5f);
+                    depart = dep.p; fromSpots = pspots; fromLand = landSpot; fromWalk = piece.def.role == Role.Big ? 5.5f : 3.5f;
+                    node.departOn = Anchor(piece, dep); node.departLocal = node.departOn ? node.departOn.InverseTransformPoint(depart) : depart;
+
+                    if ((hop == Hop.Puff || hop == Hop.Float || gap > 3.2f) && rng.Chance(.6f)) Catch(z, prev.Depart, landSpot.p);
+                    if (sinceEmber >= 9 && node.beacon < 0 && rng.Chance(.5f) && SideEmber(z, node, pspots, landSpot, d)) sinceEmber = 0;
+                    if (rng.Chance(.55f)) Dressing(z, landSpot.p);
+                    if (built % 12 == 0) { progress = built / 1300f; status = z.name; yield return null; }
+                }
+            }
+            fromSpots = null;
+            Finale();
+            progress = 1;
+            var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
+            Debug.Log("MW course fails: " + string.Join(", ", fl));
+            Debug.Log($"MW course built: {nodes.Count} hops, {beacons.Count} beacons, {embers.Count} embers, {pieces.Count} pieces, {Kit.Missing} missing models, top {nodes[^1].Land.y:0}m");
+        }
+
+        // ---------------------------------------------------------------- choices
+
+        PieceDef PickDef(Zone z, bool roomy, Node prev, int inZone)
+        {
+            var list = new List<PieceDef>(); float total = 0;
+            bool art = false; foreach (var d in z.kit) if (Kit.Has(z, d)) art = true;
+            foreach (var d in z.kit)
+            {
+                if (d.role == Role.Deco) continue;
+                if (art && !Kit.Has(z, d)) continue;          // once a kit has art, stand-ins drop out
+                float w = d.weight;
+                if (roomy) { if (d.role != Role.Big) continue; }
+                else
+                {
+                    if (d.role == Role.Big) w *= .35f;
+                    if (d.mech != Mech.None && d.mech != Mech.Slippery && prev.piece && prev.piece.def == d) w *= .2f; // not the same trick twice running
+                    if (d.mech == z.feature) w *= inZone < 4 ? .5f : 1.5f;
+                    if (prev.piece && prev.piece.def.mech is Mech.Bounce or Mech.Updraft or Mech.Bell && d.mech is Mech.Bounce or Mech.Updraft or Mech.Bell) w *= .3f;
+                }
+                list.Add(d); total += w;
+            }
+            if (list.Count == 0) return PickDef(z, false, prev, inZone);
+            float pick = rng.Value * total;
+            foreach (var d in list)
+            {
+                float w = d.weight;
+                if (!roomy)
+                {
+                    if (d.role == Role.Big) w *= .35f;
+                    if (d.mech != Mech.None && d.mech != Mech.Slippery && prev.piece && prev.piece.def == d) w *= .2f;
+                    if (d.mech == z.feature) w *= inZone < 4 ? .5f : 1.5f;
+                    if (prev.piece && prev.piece.def.mech is Mech.Bounce or Mech.Updraft or Mech.Bell && d.mech is Mech.Bounce or Mech.Updraft or Mech.Bell) w *= .3f;
+                }
+                pick -= w; if (pick <= 0) return d;
+            }
+            return list[^1];
+        }
+
+        void PlanHop(Zone z, Node prev, float d, bool first, out Hop hop, out float gap, out float dy)
+        {
+            float lowG = z.gravity < 25 ? 1 : 0;
+            var pm = prev.piece ? prev.piece.def.mech : Mech.None;
+            if (pm is Mech.Bounce or Mech.Bell)
+            {
+                hop = Hop.Bounce; gap = rng.Range(.6f, 2.4f); dy = rng.Range(2.2f, pm == Mech.Bell ? 2.6f : 3.6f);
+            }
+            else if (pm == Mech.Updraft)
+            {
+                hop = Hop.Lift; gap = rng.Range(.6f, 2.0f); dy = rng.Range(3.5f, 6.5f);
+            }
+            else
+            {
+                float roll = rng.Value;
+                float pFloat = first ? 0 : Mathf.Max(0, d - .3f) * .2f, pPuff = first ? 0 : .12f + .25f * d, pClimb = first ? 0 : .12f + .1f * d;
+                if (roll < pFloat) { hop = Hop.Float; gap = rng.Range(4.8f, 5.6f + 2.0f * d); dy = rng.Range(-2.6f, -.6f); }
+                else if (roll < pFloat + pPuff) { hop = Hop.Puff; gap = rng.Range(2.6f, 3.2f + 1.5f * d); dy = rng.Range(0f, Mathf.Min(2.4f, 1.3f + .9f * d)); }
+                // a tall step: jump and clamber up the lip
+                else if (roll < pFloat + pPuff + pClimb) { hop = Hop.Jump; gap = rng.Range(.6f, 1.3f); dy = rng.Range(1.6f, 2.2f + .3f * d); }
+                else { hop = Hop.Jump; gap = rng.Range(.9f, 1.5f + 1.6f * d); dy = rng.Range(-.2f, Mathf.Min(1.5f, .8f + .8f * d)); }
+                // a jump up can't also be long
+                if (hop == Hop.Jump && dy > 1.1f) gap = Mathf.Min(gap, dy > 1.6f ? 1.3f : 2.2f);
+                if (hop == Hop.Puff && dy > 1.6f) gap = Mathf.Min(gap, 3.4f);
+            }
+            if (lowG > 0) { gap *= 1.3f; if (hop is Hop.Jump or Hop.Puff) dy *= 1.5f; }
+        }
+
+        static Vector3 Dir(Vector2 h) => new Vector3(h.x, 0, h.y).normalized;
+        static Vector2 Rotate(Vector2 v, float deg) { float r = deg * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r); return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c); }
+
+        /// The path winds around the spire: spirals, swings out to far islands, comes back in.
+        Vector2 NextHeading(Vector3 from, Vector2 cur, Zone z)
+        {
+            if (--segmentLeft <= 0)
+            {
+                segmentLeft = rng.Range(6, 15);
+                float roll = rng.Value;
+                targetRadius = roll < .2f ? z.RadiusMax + rng.Range(4, 14) : roll < .4f ? z.RadiusMin : rng.Range(z.RadiusMin + 2, z.RadiusMax);
+                if (rng.Chance(.35f)) spiralSign = -spiralSign;
+            }
+            return Steer(from, cur, rng.Range(-38f, 38f));
+        }
+        Vector2 NextHeadingPeek(Vector3 from, Vector2 cur, Zone z) => Steer(from, cur, 0);
+        Vector2 Steer(Vector3 from, Vector2 cur, float noise)
+        {
+            Vector2 p = new Vector2(from.x, from.z); float rad = p.magnitude;
+            Vector2 radial = rad > .1f ? p / rad : new Vector2(1, 0), tangent = new Vector2(-radial.y, radial.x) * spiralSign;
+            Vector2 want = tangent + radial * Mathf.Clamp((targetRadius - rad) / 7f, -1.4f, 1.4f);
+            want = Rotate(want.normalized, noise);
+            // turn gradually, so the path reads as a route
+            return Vector2.Lerp(cur.normalized, want.normalized, .7f).normalized;
+        }
+
+        // ---------------------------------------------------------------- placing
+
+        bool Place(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible = false)
+        {
+            piece = null; land = default; spots = null; usedDepart = depart;
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                Vector2 hd = Rotate(heading, attempt == 0 ? 0 : (attempt % 2 == 1 ? 1 : -1) * (12 + attempt * 9));
+                Vector3 dir = Dir(hd);
+                float g = gap * (attempt > 7 ? .8f : 1);
+                Vector3 dep = depart;
+                if (flexible && fromSpots != null) { var ds = PickDepart(fromSpots, fromLand, dir, fromWalk); if (ds.around > 0) dep = ds.p; }
+                Vector3 target = dep + dir * g + Vector3.up * dy;
+                float scale = def.scale * (1 + rng.Range(-def.scaleVar, def.scaleVar));
+                var p = Kit.Spawn(def, z, zoneRoots[z.index], target, rng.Range(0, 360f), scale, true, rng);
+                var sp = Kit.Probe(p);
+                var inner = sp.FindAll(s => s.around >= 7);
+                if (inner.Count == 0) inner = sp.FindAll(s => s.around >= 3);
+                if (inner.Count == 0) { fails["nospot:" + def.model] = fails.GetValueOrDefault("nospot:" + def.model) + 1; Kill(p); continue; }
+                // land on the near side of the piece, a step in from its edge
+                var near = Best(inner, s => -Vector3.Dot(s.p - p.bounds.center, dir) - Mathf.Abs(s.p.y - p.bounds.max.y) * .3f, 1);
+                Vector3 shift = target - near.p;
+                p.transform.position += shift; Physics.SyncTransforms();
+                for (int i = 0; i < sp.Count; i++) { var s = sp[i]; s.p += shift; sp[i] = s; }
+                near.p += shift; p.bounds = Kit.WorldBounds(p);
+                if (!Free(p, dep, near.p, hop)) { Kill(p); continue; }
+                Register(p); usedDepart = dep;
+                piece = p; land = near; spots = sp;
+                return true;
+            }
+            return false;
+        }
+
+        void ForceStep(Zone z, Vector3 depart, Vector2 heading, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots)
+        {
+            var def = new PieceDef("crate_a", Role.Step, Surf.Wood, new Vector3(2, 2, 1), Prim.Box);
+            Vector3 target = depart + Dir(heading) * 1.4f + Vector3.up * .5f;
+            piece = Kit.Spawn(def, Zones.All[0], zoneRoots[z.index], target - Vector3.up * 1f, 0, 1, true, rng);
+            spots = Kit.Probe(piece);
+            land = spots.Count > 0 ? Best(spots, s => -(s.p - target).sqrMagnitude, 0) : new Kit.Spot { p = target, around = 9 };
+            Register(piece);
+        }
+
+        /// Nothing in the way: the new piece doesn't sit inside old ones, and there's room to fly and land.
+        bool Free(Piece p, Vector3 from, Vector3 to, Hop hop)
+        {
+            // boxes are loose around rotated junk, so only the core of each has to stay clear; the real checks are the
+            // headroom over the landing and the clear arc below
+            var b = Core(p.bounds);
+            int start = Mathf.Max(0, taken.Count - 400);
+            for (int i = start; i < taken.Count; i++) if (Core(taken[i]).Intersects(b)) { Fail("overlap"); return false; }
+            // the landing spot needs headroom, from anything but this piece
+            int mask = Wick.Mask;
+            var col = Physics.OverlapCapsule(to + Vector3.up * .4f, to + Vector3.up * 2.2f, .35f, mask, QueryTriggerInteraction.Ignore);
+            foreach (var c in col) if (!p.colliders.Contains(c)) { Fail("headroom"); return false; }
+            // the arc of the jump is clear (checked as two straight legs over the top)
+            float apex = Mathf.Max(from.y, to.y) + (hop == Hop.Bounce || hop == Hop.Lift ? 1.0f : 1.6f);
+            Vector3 mid = Vector3.Lerp(from, to, .5f).WithY(apex);
+            foreach (var (a, bb) in new[] { (from + Vector3.up * .6f, mid), (mid, to + Vector3.up * .6f) })
+            {
+                var hits = Physics.SphereCastAll(a, .3f, (bb - a).normalized, (bb - a).magnitude, mask, QueryTriggerInteraction.Ignore);
+                foreach (var h in hits) if (!p.colliders.Contains(h.collider) && Vector3.Distance(h.point, from) > 1.2f) { var hp = Piece.Of(h.collider); Fail("arc:" + (hp == null ? "?" : hp == nodes[^1].piece ? "prev" : hp.def.role.ToString())); return false; }
+            }
+            return true;
+        }
+
+        static Bounds Core(Bounds b) { var e = b.extents; return new Bounds(b.center, new Vector3(Mathf.Max(.2f, e.x * 1.3f - .3f), Mathf.Max(.2f, e.y * 1.5f - .2f), Mathf.Max(.2f, e.z * 1.3f - .3f))); }
+
+        void Register(Piece p)
+        {
+            p.bounds = Kit.WorldBounds(p);
+            taken.Add(p.bounds); pieces.Add(p);
+        }
+        void Kill(Piece p) { p.gameObject.SetActive(false); Object.Destroy(p.gameObject); Physics.SyncTransforms(); }
+
+        static Kit.Spot Best(List<Kit.Spot> list, System.Func<Kit.Spot, float> score, int minAround)
+        {
+            Kit.Spot best = default; float bs = float.MinValue; bool found = false;
+            foreach (var s in list) { if (s.around < minAround) continue; float v = score(s); if (v > bs) { bs = v; best = s; found = true; } }
+            if (!found && list.Count > 0) return Best(list, score, 0);
+            return best;
+        }
+
+        Kit.Spot PickDepart(List<Kit.Spot> spots, Kit.Spot land, Vector3 dir, float maxWalk)
+        {
+            return Best(spots, s =>
+            {
+                Vector3 d = s.p - land.p;
+                if (d.Flat().magnitude > maxWalk || Mathf.Abs(d.y) > .35f) return -999;
+                return Vector3.Dot(d, dir) - (s.around < 7 ? 1.5f : 0);
+            }, 5);
+        }
+
+        Transform Anchor(Piece p, Kit.Spot s) => p.moving || p.mech is Mech.Sink or Mech.Flap or Mech.Crumble ? (s.on ? s.on.transform : p.mover) : null;
+
+        Node NewNode(Piece p, Zone z, Hop hop, Kit.Spot land, Kit.Spot depart)
+        {
+            var n = new Node { index = nodes.Count, piece = p, zone = z, hop = hop };
+            n.landOn = Anchor(p, land); n.landLocal = n.landOn ? n.landOn.InverseTransformPoint(land.p) : land.p;
+            n.departOn = n.landOn; n.departLocal = n.landLocal;
+            p.node = n.index;
+            nodes.Add(n);
+            p.phase = rng.Range(0f, 10f);
+            ConfigureMech(p);
+            p.Begin();
+            return n;
+        }
+
+        // ---------------------------------------------------------------- mechanics setup
+
+        public static void ConfigureMech(Piece p)
+        {
+            var b = p.bounds; string m = p.def.model;
+            switch (p.mech)
+            {
+                case Mech.Spin:
+                    p.speed = m switch { "gear_large" => 16, "gear_small" => -27, "carousel" => 20, "orrery_ring" => 9, "windmill" => 42, "weathervane" => 30, _ => 18 };
+                    if (p.mover != p.model && m != "weathervane")
+                    {
+                        // a part spins about its thinnest direction (the hub of a windmill's sails)
+                        var mf = p.mover.GetComponentInChildren<MeshFilter>();
+                        if (mf && mf.sharedMesh)
+                        {
+                            var s = mf.sharedMesh.bounds.size; Vector3 ax = s.x < s.y && s.x < s.z ? Vector3.right : s.y < s.z ? Vector3.up : Vector3.forward;
+                            p.axis = p.mover.parent.InverseTransformDirection(mf.transform.TransformDirection(ax)).normalized;
+                        }
+                    }
+                    else p.axis = Vector3.up;
+                    break;
+                case Mech.Swing:
+                    p.axis = Vector3.right; p.amp = m == "pendulum" ? 34 : 22; p.speed = (Mathf.PI * 2) / (m == "pendulum" ? 4.8f : 3.8f);
+                    break;
+                case Mech.Flap:
+                {
+                    var l = Kit.Find(p.model, m + "_CoverL"); var r = Kit.Find(p.model, m + "_CoverR");
+                    var list = new List<Transform>(); if (l) list.Add(l); if (r) list.Add(r);
+                    p.flaps = list.ToArray(); p.flapAxes = new Vector3[list.Count]; p.flapRest = new Quaternion[list.Count];
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var t = list[i]; p.flapRest[i] = t.localRotation;
+                        var rend = t.GetComponentInChildren<Renderer>();
+                        Vector3 off = (rend ? rend.bounds.center : t.position) - t.position; off.y = 0;
+                        Vector3 worldAxis = Vector3.Cross(off.normalized, Vector3.up) * -1; // turns the cover's far edge upward
+                        if (off.sqrMagnitude < 1e-4f) worldAxis = t.right;
+                        p.flapAxes[i] = Quaternion.Inverse(t.parent.rotation * t.localRotation) * worldAxis;
+                        p.flapAxes[i] = Quaternion.Inverse(Quaternion.identity) * p.flapAxes[i];
+                    }
+                    p.moving = list.Count > 0;
+                    break;
+                }
+                case Mech.Updraft:
+                    p.volBase = new Vector3(b.center.x, b.max.y - .2f, b.center.z); p.volRadius = 1.9f; p.volHeight = 13;
+                    Fx.Column(p.volBase, p.volHeight, m == "kettle" ? new Color(1, 1, 1, .5f) : new Color(.55f, .52f, .5f, .55f), p.transform);
+                    Sfx.Loop3D("steam_loop", p.volBase, .45f, p.transform);
+                    break;
+                case Mech.Horn:
+                    p.volBase = b.center; p.volDir = p.transform.forward;
+                    break;
+                case Mech.Lightning:
+                    p.volBase = new Vector3(b.center.x, b.max.y, b.center.z);
+                    foreach (var r in p.renderers) foreach (var mat in r.materials) if (mat.HasProperty("_Metallic") && mat.GetFloat("_Metallic") > .5f) { p.rodGlow = mat; break; }
+                    break;
+            }
+            if (p.mech is Mech.Spin && (m == "gear_large" || m == "gear_small")) Sfx.Loop3D("gear_loop", b.center, .4f, p.transform);
+        }
+
+        // ---------------------------------------------------------------- extras
+
+        void AddBeacon(Node n, List<Kit.Spot> spots, Vector3 land)
+        {
+            var spot = Best(spots, s =>
+            {
+                float d = (s.p - land).Flat().magnitude;
+                return Mathf.Abs(s.p.y - land.y) > .3f ? -99 : -Mathf.Abs(d - 1.6f) + s.around * .05f;
+            }, 6);
+            var b = Beacon.Make(beacons.Count, n, spot.p, spot.on ? spot.on.transform : null, zoneRoots[n.zone.index]);
+            n.beacon = b.index; beacons.Add(b);
+        }
+
+        void Catch(Zone z, Vector3 from, Vector3 to)
+        {
+            Vector3 mid = Vector3.Lerp(from, to, .5f); Vector3 outward = mid.Flat().normalized;
+            Vector3 pos = mid + Vector3.down * rng.Range(5f, 12f) + outward * rng.Range(-1f, 2.5f) + new Vector3(rng.Range(-1.5f, 1.5f), 0, rng.Range(-1.5f, 1.5f));
+            var defs = z.kit.FindAll(d => d.role == Role.Step && (Kit.Has(z, d) || !AnyArt(z)));
+            if (defs.Count == 0) return;
+            var def = rng.Pick(defs);
+            var p = Kit.Spawn(def, z, zoneRoots[z.index], pos, rng.Range(0, 360f), def.scale, true, rng);
+            var b = p.bounds; b.Expand(-.2f);
+            for (int i = Mathf.Max(0, taken.Count - 400); i < taken.Count; i++) if (taken[i].Intersects(b)) { Kill(p); return; }
+            p.phase = rng.Range(0, 10f); ConfigureMech(p); p.Begin(); Register(p);
+        }
+
+        bool SideEmber(Zone z, Node node, List<Kit.Spot> spots, Kit.Spot land, float d)
+        {
+            Vector3 fwd = (node.Depart - node.Land).Flat(); if (fwd.sqrMagnitude < .01f) fwd = land.p.Flat().normalized;
+            Vector3 side = Quaternion.Euler(0, rng.Sign * rng.Range(70f, 115f), 0) * fwd.normalized;
+            var from = Best(spots, s => Mathf.Abs(s.p.y - land.p.y) > .3f ? -99 : Vector3.Dot(s.p - land.p, side), 5);
+            bool hard = rng.Chance(.4f + d * .4f);
+            float gap = hard ? rng.Range(3.6f, 4.6f + d) : rng.Range(2.2f, 3.2f), dy = rng.Range(-1.5f, hard ? 1.6f : 1.0f);
+            var defs = z.kit.FindAll(x => x.role == Role.Step && x.mech is Mech.None or Mech.Bob or Mech.Sway or Mech.Slippery && (Kit.Has(z, x) || !AnyArt(z)));
+            if (defs.Count == 0) return false;
+            Vector2 h = new Vector2(side.x, side.z);
+            if (!Place(rng.Pick(defs), z, from.p, h, gap, dy, hard ? Hop.Puff : Hop.Jump, out var p, out var spot, out _)) return false;
+            p.phase = rng.Range(0, 10f); ConfigureMech(p); p.Begin();
+            var e = Ember.Make(embers.Count, spot.p + Vector3.up * .75f, Anchor(p, spot), zoneRoots[z.index]);
+            embers.Add(e);
+            return true;
+        }
+
+        bool AnyArt(Zone z) { foreach (var d in z.kit) if (Kit.Has(z, d)) return true; return false; }
+
+        /// Junk floating around the path that you can't stand on: it makes the spire feel full and huge.
+        void Dressing(Zone z, Vector3 near)
+        {
+            var defs = z.kit.FindAll(d => Kit.Has(z, d) || !AnyArt(z));
+            if (defs.Count == 0) return;
+            var def = rng.Pick(defs);
+            Vector2 off = rng.InCircle().normalized * rng.Range(9f, 22f);
+            Vector3 pos = near + new Vector3(off.x, rng.Range(-8f, 8f), off.y);
+            float scale = def.scale * rng.Range(.9f, 1.8f);
+            var p = Kit.Spawn(def, z, zoneRoots[z.index], pos, rng.Range(0, 360f), scale, false, rng);
+            p.model.localRotation = Quaternion.Euler(rng.Range(-25f, 25f), 0, rng.Range(-25f, 25f)) * p.model.localRotation;
+            p.mech = def.mech is Mech.Spin or Mech.Bob or Mech.Sway or Mech.Drift ? def.mech : Mech.None;
+            if (p.mech == Mech.Spin) { p.speed = rng.Range(-12f, 12f); p.axis = Vector3.up; }
+            p.phase = rng.Range(0, 10f); p.Begin();
+        }
+
+        void HarbourDressing(Zone z)
+        {
+            var boats = z.kit.FindAll(d => d.model.StartsWith("rowboat") || d.model.StartsWith("buoy") || d.model == "barrel" || d.model == "crate_a");
+            for (int i = 0; i < 26; i++)
+            {
+                var def = rng.Pick(boats);
+                Vector2 off = rng.InCircle().normalized * rng.Range(12f, 70f);
+                var p = Kit.Spawn(def, z, zoneRoots[0], new Vector3(off.x, -.35f, off.y), rng.Range(0, 360f), def.scale, true, rng);
+                p.mech = Mech.Bob; p.phase = rng.Range(0, 10f); p.Begin(); p.amp = .15f;
+            }
+        }
+
+        /// The moon: a 60 m stone moon (origin at its bottom centre) with a spiral ledge from a shelf at 16 m up to a flat top
+        /// at 59.4 m, where the great wick stands in a socket. A stair of star shards climbs from the last hop to the shelf.
+        void Finale()
+        {
+            var z = Zones.All[^1]; var last = nodes[^1];
+            Vector3 from = last.Depart;
+            Vector3 outward = from.Flat().normalized; if (outward.sqrMagnitude < .1f) outward = Vector3.forward;
+            var def = new PieceDef("moon", Role.Big, Surf.Stone, new Vector3(60, 60, 60), Prim.Sphere) { tilt = 0, scaleVar = 0 };
+            moon = Kit.Spawn(def, z, zoneRoots[z.index], Vector3.zero, 0, 1, true, rng);
+            moonRadius = 30;
+            var spots = Kit.Probe(moon);
+            float baseY = moon.transform.position.y;
+            // the landing shelf: the lowest roomy place on the ledge
+            var shelf = Best(spots, s => s.p.y > baseY + 11 && s.p.y < baseY + 24 ? -s.p.y : float.MinValue, 5);
+            if (shelf.p.y < baseY + 11) shelf = Best(spots, s => s.p.y, 3);
+            // turn the moon so its shelf faces the spire, and put the shelf 14 m out and 13 m up from the last hop
+            Vector3 off = shelf.p - moon.transform.position; Vector3 u = off.Flat().normalized; if (u.sqrMagnitude < .1f) u = Vector3.right;
+            float turn = Vector3.SignedAngle(u, -outward, Vector3.up);
+            Vector3 W = from + outward * 14 + Vector3.up * 13;
+            moon.transform.rotation = Quaternion.Euler(0, turn, 0) * moon.transform.rotation;
+            moon.transform.position = W - Quaternion.Euler(0, turn, 0) * off;
+            Physics.SyncTransforms();
+            spots = Kit.Probe(moon);
+            shelf = Best(spots, s => -(s.p - W).sqrMagnitude, 3);
+            baseY = moon.transform.position.y;
+            moonCentre = moon.transform.position + Vector3.up * moonRadius;
+
+            // star shards up to the shelf
+            var shard = z.kit.Find(d => d.model == "star_shard") ?? z.kit[0];
+            Vector3 cur = from;
+            for (int i = 0; i < 30; i++)
+            {
+                Vector3 to = shelf.p - (shelf.p - cur).Flat().normalized * .8f;
+                Vector3 hd3 = (to - cur).Flat(); float dist = hd3.magnitude, dyRem = to.y - cur.y;
+                if (dist < 3.4f && dyRem < 1.2f) break;
+                int n = Mathf.Max(1, Mathf.Max(Mathf.CeilToInt(dyRem / 1.1f), Mathf.CeilToInt(dist / 3.6f)));
+                float gap = Mathf.Clamp(dist / n, 1.2f, 2.8f), dy = Mathf.Clamp(dyRem / n, -.5f, 1.2f);
+                if (!Place(shard, z, cur, new Vector2(hd3.x, hd3.z).normalized, gap, dy, Hop.Jump, out var p, out var spot, out var sp))
+                { ForceStep(z, cur, new Vector2(hd3.x, hd3.z).normalized, out p, out spot, out sp); }
+                var n2 = NewNode(p, z, Hop.Jump, spot, spot); n2.gap = gap; n2.dy = dy;
+                cur = PickDepart(sp, spot, (shelf.p - spot.p).Flat().normalized, 2.5f).p;
+                n2.departOn = Anchor(p, spot); n2.departLocal = n2.departOn ? n2.departOn.InverseTransformPoint(cur) : cur;
+            }
+            Register(moon);
+            // a faint cold glow so the goal reads from far below; the ending fills it with warm light
+            foreach (var r in moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", new Color(.55f, .6f, .8f) * .16f);
+            var onShelf = NewNode(moon, z, Hop.Jump, shelf, shelf);
+            AddBeacon(onShelf, spots, shelf.p);
+
+            // up the ledge, a stop every 3 m of height, each the nearest ledge spot to the one before
+            Vector3 at = shelf.p; int k = 0;
+            for (float h = shelf.p.y + 3; h < baseY + 55; h += 3)
+            {
+                Vector3 prevAt = at;
+                var next = Best(spots, s => Mathf.Abs(s.p.y - h) < .9f ? -(s.p - prevAt).Flat().sqrMagnitude : float.MinValue, 2);
+                if (Mathf.Abs(next.p.y - h) >= .9f) continue;
+                at = next.p;
+                var ln = NewNode(moon, z, Hop.Jump, next, next);
+                if (++k == 6) AddBeacon(ln, spots, next.p);
+            }
+            // the top, and the wick in its socket
+            var top = moon.transform.position + Vector3.up * 59.45f;
+            var wickDef = new PieceDef("moon_wick", Role.Big, Surf.Soft, new Vector3(1.2f, 1.2f, 6), Prim.Cyl) { tilt = 0, scaleVar = 0 };
+            var w = Kit.Spawn(wickDef, z, zoneRoots[z.index], top, 0, 1, true, rng);
+            moonWick = w.transform; Register(w);
+            var stand = Best(spots, s => s.p.y > top.y - 1 ? -Mathf.Abs((s.p - top).Flat().magnitude - 4.5f) : float.MinValue, 3);
+            var fin = NewNode(moon, z, Hop.Jump, stand, stand);
+            Debug.Log($"MW moon: shelf {shelf.p.y - baseY:0.0} m, ledge stops {k}, top {stand.p.y - baseY:0.0} m");
+        }
+    }
+}

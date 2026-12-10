@@ -1,0 +1,2650 @@
+{
+"items": [
+{
+"name": "Aurora_BellBronze",
+"hex": "#9A6C3E",
+"metal": 1.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Aurora_BottleGlass",
+"hex": "#2FB59A",
+"metal": 0.0,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Aurora_Frost",
+"hex": "#EEF7FB",
+"metal": 0.0,
+"smooth": 0.28,
+"emit": 0
+},
+{
+"name": "Aurora_Glow",
+"hex": "#8FFFE0",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Aurora_Ice",
+"hex": "#A9E6F2",
+"metal": 0.0,
+"smooth": 0.93,
+"emit": 0
+},
+{
+"name": "Aurora_IceDeep",
+"hex": "#2F8FB8",
+"metal": 0.0,
+"smooth": 0.92,
+"emit": 0
+},
+{
+"name": "Aurora_IceTeal",
+"hex": "#3FC2B4",
+"metal": 0.0,
+"smooth": 0.93,
+"emit": 0
+},
+{
+"name": "Aurora_LanternGlow",
+"hex": "#FFC978",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Aurora_Prism",
+"hex": "#C8FFF0",
+"metal": 0.1,
+"smooth": 0.97,
+"emit": 0.35
+},
+{
+"name": "Aurora_PrismCore",
+"hex": "#6CFFD0",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 4
+},
+{
+"name": "Aurora_PrismViolet",
+"hex": "#B39BFF",
+"metal": 0.1,
+"smooth": 0.96,
+"emit": 0.45
+},
+{
+"name": "Aurora_Snow",
+"hex": "#F7FBFF",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Aurora_Stone",
+"hex": "#56607E",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Aurora_StoneDark",
+"hex": "#323953",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Aurora_Verdigris",
+"hex": "#4FA89A",
+"metal": 0.6,
+"smooth": 0.52,
+"emit": 0
+},
+{
+"name": "Beak",
+"hex": "#F2A33A",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Bel_Brass",
+"hex": "#D9A441",
+"metal": 1.0,
+"smooth": 0.78,
+"emit": 0
+},
+{
+"name": "Bel_BrassAged",
+"hex": "#A87B34",
+"metal": 1.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Bel_Bronze",
+"hex": "#9A6233",
+"metal": 1.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Bel_BronzeDark",
+"hex": "#5C3B22",
+"metal": 1.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Bel_Enamel",
+"hex": "#F4EBD6",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Bel_EnamelBlue",
+"hex": "#1F3B63",
+"metal": 0.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Bel_EnamelRed",
+"hex": "#A3302A",
+"metal": 0.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Bel_Gilt",
+"hex": "#F2C04E",
+"metal": 1.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Bel_Iron",
+"hex": "#2C2A33",
+"metal": 0.85,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Bel_Jewel",
+"hex": "#C8283E",
+"metal": 0.1,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Bel_Oak",
+"hex": "#4A2E1E",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Bel_OakMid",
+"hex": "#7A4E2E",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Bel_Steel",
+"hex": "#9A9CA8",
+"metal": 1.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Bel_Verdigris",
+"hex": "#4E9C88",
+"metal": 0.3,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Brass",
+"hex": "#E8A83A",
+"metal": 1.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "BrassDark",
+"hex": "#8A5A22",
+"metal": 1.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Bronze",
+"hex": "#A8743A",
+"metal": 1.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Canvas",
+"hex": "#C9A36A",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Cardboard",
+"hex": "#C79A63",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Carn_BalloonGold",
+"hex": "#FFC12E",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Carn_BalloonPink",
+"hex": "#FF6DB2",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Carn_BalloonRed",
+"hex": "#EC2440",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Carn_BalloonTeal",
+"hex": "#1FB5AA",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Carn_BalloonViolet",
+"hex": "#8C5CE6",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Carn_BulbPink",
+"hex": "#FF7AC2",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Carn_BulbTeal",
+"hex": "#82F4E4",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Carn_BulbWarm",
+"hex": "#FFD98A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 7
+},
+{
+"name": "Carn_Cream",
+"hex": "#F8E8C6",
+"metal": 0.0,
+"smooth": 0.68,
+"emit": 0
+},
+{
+"name": "Carn_DrumSkin",
+"hex": "#F2E2C2",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Carn_HorseGrey",
+"hex": "#6F6A8C",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Carn_HorsePalomino",
+"hex": "#E9B46A",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Carn_HorseWhite",
+"hex": "#F6EFE8",
+"metal": 0.0,
+"smooth": 0.78,
+"emit": 0
+},
+{
+"name": "Carn_Ivory",
+"hex": "#FBF3E2",
+"metal": 0.0,
+"smooth": 0.84,
+"emit": 0
+},
+{
+"name": "Carn_Magenta",
+"hex": "#C8287F",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Carn_Mirror",
+"hex": "#D6E2F0",
+"metal": 1.0,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Carn_Navy",
+"hex": "#262150",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Carn_PianoBlack",
+"hex": "#17121D",
+"metal": 0.0,
+"smooth": 0.93,
+"emit": 0
+},
+{
+"name": "Carn_Plum",
+"hex": "#4A1E50",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Carn_Red",
+"hex": "#D62A3C",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Carn_RedDeep",
+"hex": "#7C1530",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Carn_Teal",
+"hex": "#1C8E8C",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Chrome",
+"hex": "#E6EAF2",
+"metal": 1.0,
+"smooth": 0.92,
+"emit": 0
+},
+{
+"name": "Copper",
+"hex": "#D97A4A",
+"metal": 1.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Cork",
+"hex": "#B98652",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Cw_CapPink",
+"hex": "#DA5A9E",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Cw_CapRed",
+"hex": "#D8323F",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Cw_CapTan",
+"hex": "#D9A06A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Cw_CapViolet",
+"hex": "#7A48C8",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Cw_Cloud",
+"hex": "#F1ECFA",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Cw_CloudLilac",
+"hex": "#CFC2EE",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Cw_CloudShade",
+"hex": "#9C88CC",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Cw_Fern",
+"hex": "#3FA070",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Cw_FernDark",
+"hex": "#22664C",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Cw_Gill",
+"hex": "#C79AC8",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Cw_GillGlow",
+"hex": "#E59AF0",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 1.2
+},
+{
+"name": "Cw_GlowCyan",
+"hex": "#6EF2E6",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 4
+},
+{
+"name": "Cw_GlowLime",
+"hex": "#C8FF6A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 3
+},
+{
+"name": "Cw_GlowPink",
+"hex": "#FF7AD8",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 4
+},
+{
+"name": "Cw_LilyDark",
+"hex": "#24704E",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Cw_LilyGreen",
+"hex": "#45A86A",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Cw_LilyUnder",
+"hex": "#7A3A5E",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Cw_Lotus",
+"hex": "#F7B6E0",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Cw_LotusDeep",
+"hex": "#D45AA8",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Cw_Moss",
+"hex": "#4B8C5E",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Cw_MossDark",
+"hex": "#2C5A48",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Cw_SeedCore",
+"hex": "#D8CBB0",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Cw_SeedFluff",
+"hex": "#F2EEFF",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0.8
+},
+{
+"name": "Cw_SeedStalk",
+"hex": "#BFB6A0",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Cw_Shell",
+"hex": "#D49460",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Cw_ShellDark",
+"hex": "#7C4636",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Cw_ShellInner",
+"hex": "#5A2E52",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Cw_ShellLip",
+"hex": "#F6DCC4",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Cw_Spot",
+"hex": "#FFF3E6",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Cw_Stem",
+"hex": "#EADFD0",
+"metal": 0.0,
+"smooth": 0.34,
+"emit": 0
+},
+{
+"name": "Cw_StemShade",
+"hex": "#B9A8C2",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Cw_VeinGlow",
+"hex": "#A6F27E",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 1.6
+},
+{
+"name": "Enamel_Coral",
+"hex": "#E4483A",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Enamel_CoralDark",
+"hex": "#8E2230",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Enamel_Cream",
+"hex": "#F4E4C1",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Enamel_Mustard",
+"hex": "#F2AE22",
+"metal": 0.0,
+"smooth": 0.68,
+"emit": 0
+},
+{
+"name": "Enamel_Plum",
+"hex": "#3A2148",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Enamel_Teal",
+"hex": "#14707A",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Enamel_TealDark",
+"hex": "#0C3C4A",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Eye_Pupil",
+"hex": "#120E16",
+"metal": 0.0,
+"smooth": 0.92,
+"emit": 0
+},
+{
+"name": "Eye_White",
+"hex": "#FFFFFF",
+"metal": 0.0,
+"smooth": 0.88,
+"emit": 0
+},
+{
+"name": "Fabric_Grey",
+"hex": "#6D6A78",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Fd_Brick",
+"hex": "#6A3A34",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Fd_Clay",
+"hex": "#4A3A3C",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Fd_Cloud",
+"hex": "#4E566E",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Fd_CloudDark",
+"hex": "#262A3C",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Fd_CloudLit",
+"hex": "#7A84A2",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Fd_CopperDark",
+"hex": "#8E4A2C",
+"metal": 1.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Fd_Hazard",
+"hex": "#E8A322",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Fd_HotIron",
+"hex": "#C2301A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 2.5
+},
+{
+"name": "Fd_Insulator",
+"hex": "#7CC6D6",
+"metal": 0.0,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Fd_Iron",
+"hex": "#2C2E36",
+"metal": 0.85,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Fd_IronBlue",
+"hex": "#3E4A5E",
+"metal": 0.7,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Fd_Leather",
+"hex": "#5A3426",
+"metal": 0.0,
+"smooth": 0.36,
+"emit": 0
+},
+{
+"name": "Fd_Lightning",
+"hex": "#C6E8FF",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 7
+},
+{
+"name": "Fd_Molten",
+"hex": "#FF6A14",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 8
+},
+{
+"name": "Fd_MoltenHot",
+"hex": "#FFD25A",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 10
+},
+{
+"name": "Fd_Rust",
+"hex": "#8C4A2C",
+"metal": 0.3,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Fd_Slag",
+"hex": "#3A2826",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Fd_SteelFace",
+"hex": "#9AA3B2",
+"metal": 1.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Fd_Wood",
+"hex": "#5C4032",
+"metal": 0.0,
+"smooth": 0.36,
+"emit": 0
+},
+{
+"name": "Fd_WoodEnd",
+"hex": "#9A7454",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Feather_Black",
+"hex": "#1D2233",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Feather_Blue",
+"hex": "#1F6FB8",
+"metal": 0.25,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Feather_Teal",
+"hex": "#16A08E",
+"metal": 0.25,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Feather_White",
+"hex": "#F4F1EA",
+"metal": 0.0,
+"smooth": 0.34,
+"emit": 0
+},
+{
+"name": "Fur_Cream",
+"hex": "#F3E6D2",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Fur_Dark",
+"hex": "#2B2630",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Fur_Grey",
+"hex": "#8C8894",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Fur_Light",
+"hex": "#E6DFD8",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Fur_Mid",
+"hex": "#6F6A78",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Gem_Blue",
+"hex": "#3AA7FF",
+"metal": 0.1,
+"smooth": 0.95,
+"emit": 0.35
+},
+{
+"name": "Gem_Clear",
+"hex": "#CFF3FF",
+"metal": 0.1,
+"smooth": 0.97,
+"emit": 0.45
+},
+{
+"name": "Gem_Green",
+"hex": "#2FE08A",
+"metal": 0.1,
+"smooth": 0.95,
+"emit": 0.35
+},
+{
+"name": "Gem_Red",
+"hex": "#F0304A",
+"metal": 0.1,
+"smooth": 0.95,
+"emit": 0.35
+},
+{
+"name": "Glass",
+"hex": "#BFEBDD",
+"metal": 0.0,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Glove",
+"hex": "#2A2633",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Glow_Amber",
+"hex": "#FFB13C",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Glow_Blue",
+"hex": "#7FD8FF",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Glow_Coral",
+"hex": "#FF5A4E",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Glow_Mint",
+"hex": "#5CF2A4",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Glow_Violet",
+"hex": "#B58BFF",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Glow_Warm",
+"hex": "#FFD58A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Glow_White",
+"hex": "#FFF4DC",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Gold",
+"hex": "#FFC23D",
+"metal": 1.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Gunmetal",
+"hex": "#3B3E4C",
+"metal": 1.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Harbor_AnchorIron",
+"hex": "#525A66",
+"metal": 0.7,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Harbor_Barnacle",
+"hex": "#D6CDB6",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Harbor_Copper",
+"hex": "#5FA391",
+"metal": 0.6,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Harbor_Driftwood",
+"hex": "#A8957C",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Harbor_FloatGlass",
+"hex": "#3FA897",
+"metal": 0.0,
+"smooth": 0.94,
+"emit": 0
+},
+{
+"name": "Harbor_Granite",
+"hex": "#9C9FA3",
+"metal": 0.0,
+"smooth": 0.28,
+"emit": 0
+},
+{
+"name": "Harbor_GraniteDark",
+"hex": "#61666E",
+"metal": 0.0,
+"smooth": 0.26,
+"emit": 0
+},
+{
+"name": "Harbor_IronWet",
+"hex": "#2E3038",
+"metal": 0.85,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Harbor_Mortar",
+"hex": "#74767C",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Harbor_Moss",
+"hex": "#5F7D45",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Harbor_Net",
+"hex": "#4E5A52",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Harbor_PaintBlue",
+"hex": "#2E6F92",
+"metal": 0.0,
+"smooth": 0.52,
+"emit": 0
+},
+{
+"name": "Harbor_PaintCream",
+"hex": "#EADCB8",
+"metal": 0.0,
+"smooth": 0.46,
+"emit": 0
+},
+{
+"name": "Harbor_PaintRed",
+"hex": "#C0443A",
+"metal": 0.0,
+"smooth": 0.48,
+"emit": 0
+},
+{
+"name": "Harbor_PaintTeal",
+"hex": "#3E8C84",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Harbor_PaintYellow",
+"hex": "#E3AE3E",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Harbor_Rust",
+"hex": "#8C4A2E",
+"metal": 0.5,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Harbor_Stencil",
+"hex": "#2B3440",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Harbor_Tar",
+"hex": "#24211F",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Harbor_Whitewash",
+"hex": "#E9E4D6",
+"metal": 0.0,
+"smooth": 0.32,
+"emit": 0
+},
+{
+"name": "Harbor_Window",
+"hex": "#FFD27A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 2.5
+},
+{
+"name": "Harbor_WoodDeck",
+"hex": "#8E6A4A",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Harbor_WoodWet",
+"hex": "#5C4130",
+"metal": 0.0,
+"smooth": 0.44,
+"emit": 0
+},
+{
+"name": "Hazard_Black",
+"hex": "#211D28",
+"metal": 0.0,
+"smooth": 0.56,
+"emit": 0
+},
+{
+"name": "Ink",
+"hex": "#2B2140",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Iris_Amber",
+"hex": "#E39A24",
+"metal": 0.0,
+"smooth": 0.85,
+"emit": 0
+},
+{
+"name": "Iris_Green",
+"hex": "#3FB86A",
+"metal": 0.0,
+"smooth": 0.85,
+"emit": 0
+},
+{
+"name": "Iron",
+"hex": "#26242E",
+"metal": 0.8,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Iron_Cast",
+"hex": "#34313D",
+"metal": 0.9,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Kite_Apple",
+"hex": "#D22F2A",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Kite_AppleGold",
+"hex": "#E9B83A",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Kite_Bamboo",
+"hex": "#E2C27A",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Kite_BambooNode",
+"hex": "#8F6A32",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Kite_Bark",
+"hex": "#6A4630",
+"metal": 0.0,
+"smooth": 0.24,
+"emit": 0
+},
+{
+"name": "Kite_BarnRed",
+"hex": "#B4432F",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Kite_Canvas",
+"hex": "#F1E4C6",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Kite_CapRed",
+"hex": "#9E3A2B",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Kite_Grass",
+"hex": "#8FB645",
+"metal": 0.0,
+"smooth": 0.26,
+"emit": 0
+},
+{
+"name": "Kite_Hay",
+"hex": "#E6BE60",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Kite_HayDark",
+"hex": "#B88A3A",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Kite_Leaf",
+"hex": "#74AC3E",
+"metal": 0.0,
+"smooth": 0.38,
+"emit": 0
+},
+{
+"name": "Kite_LeafDark",
+"hex": "#3D7634",
+"metal": 0.0,
+"smooth": 0.36,
+"emit": 0
+},
+{
+"name": "Kite_SilkCream",
+"hex": "#F6E8C8",
+"metal": 0.0,
+"smooth": 0.52,
+"emit": 0
+},
+{
+"name": "Kite_SilkGold",
+"hex": "#F2B33D",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Kite_SilkIndigo",
+"hex": "#2D3A72",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Kite_SilkRed",
+"hex": "#D8402F",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Kite_SilkTeal",
+"hex": "#1F8C86",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Kite_Soil",
+"hex": "#5B3E2A",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Kite_Stem",
+"hex": "#4A3322",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Kite_String",
+"hex": "#EFE0BC",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Kite_Twine",
+"hex": "#B3452F",
+"metal": 0.0,
+"smooth": 0.25,
+"emit": 0
+},
+{
+"name": "Kite_Verdigris",
+"hex": "#4FA38E",
+"metal": 0.5,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Kite_Whitewash",
+"hex": "#EEE4D0",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Knit_Cream",
+"hex": "#F2E3C4",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Knit_Dark",
+"hex": "#20264A",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Leaf",
+"hex": "#3E9A4B",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Leaf_Dark",
+"hex": "#236A3F",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Leather",
+"hex": "#231F2A",
+"metal": 0.0,
+"smooth": 0.46,
+"emit": 0
+},
+{
+"name": "LeatherTan",
+"hex": "#B5703A",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Lib_Brass",
+"hex": "#D3A04A",
+"metal": 1.0,
+"smooth": 0.75,
+"emit": 0
+},
+{
+"name": "Lib_Bulb",
+"hex": "#FFE2A6",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Lib_Feather",
+"hex": "#F3EFE6",
+"metal": 0.0,
+"smooth": 0.35,
+"emit": 0
+},
+{
+"name": "Lib_FeatherBar",
+"hex": "#3B4566",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Lib_FeatherTeal",
+"hex": "#1E8A84",
+"metal": 0.3,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Lib_Gilt",
+"hex": "#E9B64B",
+"metal": 1.0,
+"smooth": 0.82,
+"emit": 0
+},
+{
+"name": "Lib_Ink",
+"hex": "#1B2452",
+"metal": 0.0,
+"smooth": 0.96,
+"emit": 0
+},
+{
+"name": "Lib_InkGlass",
+"hex": "#2E7C80",
+"metal": 0.0,
+"smooth": 0.95,
+"emit": 0
+},
+{
+"name": "Lib_InkText",
+"hex": "#3A3550",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Lib_Land",
+"hex": "#D8BE84",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Lib_LeatherBlue",
+"hex": "#27467A",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Lib_LeatherBrown",
+"hex": "#6E4026",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Lib_LeatherGreen",
+"hex": "#1F5A50",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Lib_LeatherOchre",
+"hex": "#B8832F",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Lib_LeatherPlum",
+"hex": "#5B2A50",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Lib_LeatherRed",
+"hex": "#8E2B2B",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Lib_LeatherTeal",
+"hex": "#1E6E74",
+"metal": 0.0,
+"smooth": 0.45,
+"emit": 0
+},
+{
+"name": "Lib_Mahogany",
+"hex": "#5C2A1E",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Lib_Ocean",
+"hex": "#2C7A88",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Lib_Paper",
+"hex": "#EFE3C6",
+"metal": 0.0,
+"smooth": 0.25,
+"emit": 0
+},
+{
+"name": "Lib_PaperEdge",
+"hex": "#D9C397",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Lib_Ribbon",
+"hex": "#A3243A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Lib_ShadeGreen",
+"hex": "#1D6B48",
+"metal": 0.0,
+"smooth": 0.88,
+"emit": 0
+},
+{
+"name": "Lib_ShadeInner",
+"hex": "#F3EAD2",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Lib_Walnut",
+"hex": "#43281C",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Lib_Wax",
+"hex": "#B3262E",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Lobby_Floor",
+"hex": "#B08E80",
+"metal": 0.0,
+"smooth": 0.52,
+"emit": 0
+},
+{
+"name": "Lobby_Trim",
+"hex": "#80606F",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Marble_Black",
+"hex": "#1E1826",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Marble_Cream",
+"hex": "#EADFCB",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Marble_Green",
+"hex": "#1F5A4A",
+"metal": 0.0,
+"smooth": 0.84,
+"emit": 0
+},
+{
+"name": "Money",
+"hex": "#4FB548",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Moth_Brass",
+"hex": "#C8913A",
+"metal": 1.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Moth_Flame",
+"hex": "#FFB447",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 8
+},
+{
+"name": "Moth_FlameCore",
+"hex": "#FFF2C8",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 10
+},
+{
+"name": "Moth_Fur",
+"hex": "#BBA58A",
+"metal": 0.0,
+"smooth": 0.08,
+"emit": 0
+},
+{
+"name": "Moth_Glass",
+"hex": "#A896D2",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0.22
+},
+{
+"name": "Moth_Iron",
+"hex": "#1E1B24",
+"metal": 0.85,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Moth_IronWorn",
+"hex": "#4A4350",
+"metal": 0.9,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Moth_LampGlass",
+"hex": "#FFD79A",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 4
+},
+{
+"name": "Moth_Wax",
+"hex": "#F1E4C8",
+"metal": 0.0,
+"smooth": 0.48,
+"emit": 0
+},
+{
+"name": "Moth_WaxDrip",
+"hex": "#E6CF9E",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Moth_Wick",
+"hex": "#1A1416",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Moth_WingDark",
+"hex": "#3A2C34",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Moth_WingDust",
+"hex": "#8F7C69",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Moth_WingEye",
+"hex": "#6B3F5E",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Moth_WingPale",
+"hex": "#DCCBAA",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Moth_Wood",
+"hex": "#3B2A24",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Paper",
+"hex": "#F6EFDD",
+"metal": 0.0,
+"smooth": 0.25,
+"emit": 0
+},
+{
+"name": "Paper_Old",
+"hex": "#E6D3A8",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Pink",
+"hex": "#F08FA0",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Plaster",
+"hex": "#D9BFA6",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Plastic_Black",
+"hex": "#1E1C26",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Plastic_Blue",
+"hex": "#2F7BD8",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Plastic_Red",
+"hex": "#D8352F",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Plastic_White",
+"hex": "#F3F0EA",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Plastic_Yellow",
+"hex": "#F2A01C",
+"metal": 0.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Roof_Brick",
+"hex": "#A8523C",
+"metal": 0.0,
+"smooth": 0.24,
+"emit": 0
+},
+{
+"name": "Roof_BrickDark",
+"hex": "#7A3A2C",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Roof_ClothGreen",
+"hex": "#7CBF8A",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Roof_ClothPink",
+"hex": "#EA8C9C",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Roof_ClothYellow",
+"hex": "#F4C94E",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Roof_DoorBlue",
+"hex": "#2C5E9E",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Roof_Flower",
+"hex": "#E63E48",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Roof_FlowerYellow",
+"hex": "#FFD23E",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Roof_Glass",
+"hex": "#9FD4E8",
+"metal": 0.1,
+"smooth": 0.92,
+"emit": 0
+},
+{
+"name": "Roof_Peg",
+"hex": "#DDBB88",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Roof_Plaster",
+"hex": "#E6CFA8",
+"metal": 0.0,
+"smooth": 0.2,
+"emit": 0
+},
+{
+"name": "Roof_Sheet",
+"hex": "#F6F3EC",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Roof_SheetStripe",
+"hex": "#7FB6E0",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Roof_Shutter",
+"hex": "#2F8C86",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Roof_Soot",
+"hex": "#2B2727",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Roof_Terracotta",
+"hex": "#CC6640",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Roof_TerracottaDark",
+"hex": "#9C4630",
+"metal": 0.0,
+"smooth": 0.28,
+"emit": 0
+},
+{
+"name": "Roof_TerracottaPale",
+"hex": "#E08E62",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Roof_Whitewash",
+"hex": "#F2EDE2",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Roof_Wicker",
+"hex": "#CFA062",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Roof_WickerDark",
+"hex": "#9A6C3A",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Roof_Zinc",
+"hex": "#A3ADB5",
+"metal": 0.85,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Roof_ZincDark",
+"hex": "#6A747D",
+"metal": 0.85,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Rope",
+"hex": "#D3AE74",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Rubber",
+"hex": "#17151C",
+"metal": 0.0,
+"smooth": 0.34,
+"emit": 0
+},
+{
+"name": "Screen_Dark",
+"hex": "#101826",
+"metal": 0.0,
+"smooth": 0.9,
+"emit": 0
+},
+{
+"name": "Shared_Ember",
+"hex": "#FF5A1A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 4.5
+},
+{
+"name": "Shared_GullGrey",
+"hex": "#9BA3AE",
+"metal": 0.0,
+"smooth": 0.34,
+"emit": 0
+},
+{
+"name": "Shared_GullLeg",
+"hex": "#E8A35A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 0
+},
+{
+"name": "Shared_GullTip",
+"hex": "#1C1D24",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Shared_GullWhite",
+"hex": "#F3F1EC",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Shared_RedPaint",
+"hex": "#B5362D",
+"metal": 0.0,
+"smooth": 0.58,
+"emit": 0
+},
+{
+"name": "Shared_Stone",
+"hex": "#9C938A",
+"metal": 0.0,
+"smooth": 0.26,
+"emit": 0
+},
+{
+"name": "Shared_StoneDark",
+"hex": "#5F5852",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Shared_Whitewash",
+"hex": "#EDE5D4",
+"metal": 0.0,
+"smooth": 0.32,
+"emit": 0
+},
+{
+"name": "Skin_Nose",
+"hex": "#1B171D",
+"metal": 0.0,
+"smooth": 0.72,
+"emit": 0
+},
+{
+"name": "Skin_Pink",
+"hex": "#E98F95",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Soil",
+"hex": "#3A2A22",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Star_Core",
+"hex": "#FFFFFF",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 8
+},
+{
+"name": "Star_Crystal",
+"hex": "#FFF0C2",
+"metal": 0.1,
+"smooth": 0.95,
+"emit": 0.5
+},
+{
+"name": "Star_Edge",
+"hex": "#FFE07A",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Star_Ember",
+"hex": "#FF7A2E",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 6
+},
+{
+"name": "Star_Gold",
+"hex": "#F2C45A",
+"metal": 1.0,
+"smooth": 0.84,
+"emit": 0
+},
+{
+"name": "Star_IceCrust",
+"hex": "#CFEFFF",
+"metal": 0.0,
+"smooth": 0.85,
+"emit": 0
+},
+{
+"name": "Star_IceVein",
+"hex": "#8FE8FF",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 2.5
+},
+{
+"name": "Star_Indigo",
+"hex": "#26306E",
+"metal": 0.3,
+"smooth": 0.78,
+"emit": 0
+},
+{
+"name": "Star_Lens",
+"hex": "#7FB8FF",
+"metal": 0.0,
+"smooth": 0.96,
+"emit": 0.6
+},
+{
+"name": "Star_MoonCrater",
+"hex": "#A39C93",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Star_MoonDust",
+"hex": "#BDB5A8",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Star_MoonMare",
+"hex": "#9C948C",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Star_MoonPath",
+"hex": "#EFE7D6",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Star_MoonStone",
+"hex": "#DCD6CA",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Star_PathGlow",
+"hex": "#BFE4FF",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 4
+},
+{
+"name": "Star_PlanetA",
+"hex": "#E48A5C",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Star_PlanetB",
+"hex": "#F3D9A4",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Star_PlanetC",
+"hex": "#B0503E",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Star_PlanetD",
+"hex": "#5D7BD6",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Star_PlanetE",
+"hex": "#9FE0D2",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Star_PlanetRing",
+"hex": "#CDB9F2",
+"metal": 0.2,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Star_Rock",
+"hex": "#3E3656",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Star_RockDark",
+"hex": "#221D33",
+"metal": 0.0,
+"smooth": 0.28,
+"emit": 0
+},
+{
+"name": "Star_Silver",
+"hex": "#C9CEDB",
+"metal": 1.0,
+"smooth": 0.82,
+"emit": 0
+},
+{
+"name": "Star_Sun",
+"hex": "#FFC650",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Star_Wax",
+"hex": "#F4EBD8",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Star_WickChar",
+"hex": "#1B1517",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Star_WickCord",
+"hex": "#CBB08A",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Star_WickSinge",
+"hex": "#5A4236",
+"metal": 0.0,
+"smooth": 0.18,
+"emit": 0
+},
+{
+"name": "Steel",
+"hex": "#B9BDC6",
+"metal": 1.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "SteelDark",
+"hex": "#4A4C58",
+"metal": 1.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Stone_Dark",
+"hex": "#715A6B",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Stone_Floor",
+"hex": "#B79C8A",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Stone_Wall",
+"hex": "#A58593",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Stone_Warm",
+"hex": "#C79C7E",
+"metal": 0.0,
+"smooth": 0.3,
+"emit": 0
+},
+{
+"name": "Tape",
+"hex": "#E9D9A8",
+"metal": 0.0,
+"smooth": 0.55,
+"emit": 0
+},
+{
+"name": "Tea_Cherry",
+"hex": "#D41C34",
+"metal": 0.0,
+"smooth": 0.92,
+"emit": 0
+},
+{
+"name": "Tea_Chocolate",
+"hex": "#5C301E",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Tea_Cream",
+"hex": "#FFF6E6",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Tea_Doily",
+"hex": "#FFFDF8",
+"metal": 0.0,
+"smooth": 0.14,
+"emit": 0
+},
+{
+"name": "Tea_Enamel",
+"hex": "#E86A4E",
+"metal": 0.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Tea_EnamelCream",
+"hex": "#F6EAD0",
+"metal": 0.0,
+"smooth": 0.78,
+"emit": 0
+},
+{
+"name": "Tea_Gold",
+"hex": "#FFC84E",
+"metal": 1.0,
+"smooth": 0.88,
+"emit": 0
+},
+{
+"name": "Tea_Icing",
+"hex": "#F6A6BA",
+"metal": 0.0,
+"smooth": 0.6,
+"emit": 0
+},
+{
+"name": "Tea_Jam",
+"hex": "#C42A44",
+"metal": 0.0,
+"smooth": 0.78,
+"emit": 0
+},
+{
+"name": "Tea_Liquid",
+"hex": "#9A5424",
+"metal": 0.0,
+"smooth": 0.94,
+"emit": 0
+},
+{
+"name": "Tea_PaintBlue",
+"hex": "#2B58A6",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_PaintLeaf",
+"hex": "#4E9A62",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_PaintRose",
+"hex": "#D9506A",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_Porcelain",
+"hex": "#FAF4EA",
+"metal": 0.0,
+"smooth": 0.88,
+"emit": 0
+},
+{
+"name": "Tea_PorcelainMint",
+"hex": "#BFE3D4",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_PorcelainPink",
+"hex": "#F4C6CC",
+"metal": 0.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_Shortbread",
+"hex": "#E6B66E",
+"metal": 0.0,
+"smooth": 0.22,
+"emit": 0
+},
+{
+"name": "Tea_ShortbreadDark",
+"hex": "#C68A44",
+"metal": 0.0,
+"smooth": 0.24,
+"emit": 0
+},
+{
+"name": "Tea_Silver",
+"hex": "#DCE0E8",
+"metal": 1.0,
+"smooth": 0.86,
+"emit": 0
+},
+{
+"name": "Tea_SilverDark",
+"hex": "#8F95A3",
+"metal": 1.0,
+"smooth": 0.7,
+"emit": 0
+},
+{
+"name": "Tea_Sponge",
+"hex": "#EBBE70",
+"metal": 0.0,
+"smooth": 0.16,
+"emit": 0
+},
+{
+"name": "Tea_Stem",
+"hex": "#5A7A2E",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Tea_Sugar",
+"hex": "#FBF8F2",
+"metal": 0.0,
+"smooth": 0.34,
+"emit": 0
+},
+{
+"name": "Tea_SugarShade",
+"hex": "#E9E2D6",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Terracotta",
+"hex": "#C4633F",
+"metal": 0.0,
+"smooth": 0.26,
+"emit": 0
+},
+{
+"name": "Tongue",
+"hex": "#E5566B",
+"metal": 0.0,
+"smooth": 0.62,
+"emit": 0
+},
+{
+"name": "Tooth",
+"hex": "#FFFBEF",
+"metal": 0.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Tweed",
+"hex": "#8C6A4A",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Velvet",
+"hex": "#4B1E52",
+"metal": 0.0,
+"smooth": 0.1,
+"emit": 0
+},
+{
+"name": "Velvet_Green",
+"hex": "#1F5C48",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Velvet_Red",
+"hex": "#8E1F35",
+"metal": 0.0,
+"smooth": 0.12,
+"emit": 0
+},
+{
+"name": "Wick_Cream",
+"hex": "#F2E2BC",
+"metal": 0.0,
+"smooth": 0.66,
+"emit": 0
+},
+{
+"name": "Wick_Flame",
+"hex": "#FF8A1F",
+"metal": 0.0,
+"smooth": 0.5,
+"emit": 5
+},
+{
+"name": "Wick_Soot",
+"hex": "#17141A",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "Wick_Teal",
+"hex": "#0F5D68",
+"metal": 0.0,
+"smooth": 0.74,
+"emit": 0
+},
+{
+"name": "Wick_TealDeep",
+"hex": "#083A45",
+"metal": 0.0,
+"smooth": 0.68,
+"emit": 0
+},
+{
+"name": "Wick_Tin",
+"hex": "#CBC8BF",
+"metal": 0.55,
+"smooth": 0.52,
+"emit": 0
+},
+{
+"name": "Wood",
+"hex": "#B8783E",
+"metal": 0.0,
+"smooth": 0.4,
+"emit": 0
+},
+{
+"name": "WoodDark",
+"hex": "#5E3520",
+"metal": 0.0,
+"smooth": 0.42,
+"emit": 0
+},
+{
+"name": "Wood_Gloss",
+"hex": "#7A2E1E",
+"metal": 0.0,
+"smooth": 0.8,
+"emit": 0
+},
+{
+"name": "Wood_Oak",
+"hex": "#C98F4C",
+"metal": 0.0,
+"smooth": 0.46,
+"emit": 0
+},
+{
+"name": "Wood_Walnut",
+"hex": "#6E3F24",
+"metal": 0.0,
+"smooth": 0.52,
+"emit": 0
+}
+]
+}

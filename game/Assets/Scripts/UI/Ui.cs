@@ -1,0 +1,535 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace MW
+{
+    /// Every screen, built in code: loading, title, HUD, pause, settings, stats, credits, and the touch controls.
+    [DefaultExecutionOrder(60)]
+    public class Ui : MonoBehaviour
+    {
+        public static Ui I;
+        public static readonly Color Cream = new Color(.96f, .92f, .82f), Ember = new Color(1f, .66f, .3f), Dim = new Color(.96f, .92f, .82f, .55f),
+            Ink = new Color(.04f, .05f, .09f, .78f), Night = new Color(.03f, .035f, .06f);
+        public Font serif, sans; Sprite round, dot, soft;
+        Canvas canvas; RectTransform root, safe;
+        readonly Dictionary<string, GameObject> pages = new Dictionary<string, GameObject>();
+        string page = "", returnTo = "title"; int pageFrame;
+        GameObject hud; Image fade; Text subtitle; Image subBack; Text toast; CanvasGroup toastGroup; Text hint; CanvasGroup hintGroup;
+        CanvasGroup card; Text cardName, cardSub, cardAlt;
+        Text alt, embers, timer; RectTransform altMarker, altBest; Image heatFill; CanvasGroup heatGroup;
+        Text loadStatus; Image loadBar; GameObject touch;
+        readonly Queue<string> toasts = new Queue<string>(); float toastUntil;
+        GameObject lastSelected;
+
+        public bool CanUnpause => page == "pause" && Time.frameCount != pageFrame;
+
+        void Awake()
+        {
+            I = this;
+            serif = Resources.Load<Font>("Fonts/YoungSerif-Regular"); sans = Resources.Load<Font>("Fonts/Nunito");
+            if (!sans) sans = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); if (!serif) serif = sans;
+            round = MakeRound(64, 22, false); dot = MakeRound(64, 32, false); soft = MakeRound(128, 64, true);
+
+            canvas = gameObject.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 10;
+            var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = .6f;
+            gameObject.AddComponent<GraphicRaycaster>();
+            root = (RectTransform)transform;
+            if (!FindFirstObjectByType<EventSystem>())
+            {
+                var es = new GameObject("EventSystem"); es.transform.SetParent(transform);
+                es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>();
+            }
+            safe = Rect("Safe", root, Vector2.zero, Vector2.one); FitSafe();
+
+            BuildHud(); BuildCard();
+            subBack = Img("Subtitle back", safe, Ink); Anchor(subBack.rectTransform, new Vector2(.5f, 0), new Vector2(0, 96), new Vector2(900, 70));
+            subtitle = Label(subBack.transform, "", sans, 34, Cream, TextAnchor.MiddleCenter); Fill(subtitle.rectTransform, 24, 10);
+            subBack.gameObject.SetActive(false);
+            BuildToast();
+            BuildLoading(); BuildTitle(); BuildConfirm(); BuildPause(); BuildSettings(); BuildStats(); BuildCredits();
+            fade = Img("Fade", root, Color.black); Fill(fade.rectTransform); fade.raycastTarget = false; fade.color = new Color(0, 0, 0, 0);
+            if (Application.isMobilePlatform || Args.Has("-mw-touch")) BuildTouch();
+            Show("");
+        }
+
+        // ---------------------------------------------------------------- public, called by Game
+
+        public void Loading(bool on) { Show(on ? "loading" : ""); if (on) fade.color = new Color(0, 0, 0, 0); }
+
+        public void Title()
+        {
+            Show("title");
+            var cont = pages["title"].transform.Find("Menu/Continue"); cont.gameObject.SetActive(Save.Data.started);
+            var best = pages["title"].transform.Find("Best").GetComponent<Text>();
+            best.text = Save.Data.finished ? $"The moon is lit.   Best climb {Clock(Save.Data.finishTime)}" : Save.Data.started ? $"Highest so far: {Save.Data.best:0} m  ·  {Zones.At(Save.Data.best).name}" : "";
+            Select(Save.Data.started ? cont.gameObject : pages["title"].transform.Find("Menu/New").gameObject);
+        }
+        public void Hud() { Show("hud"); }
+        public void Pause()
+        {
+            Show("pause");
+            var recall = pages["pause"].transform.Find("Menu/Recall");
+            recall.GetComponentInChildren<Text>().text = $"Recall to beacon   <color=#FFB45A>(1 ember · you have {Save.Data.embers})</color>";
+            Select(pages["pause"].transform.Find("Menu/Resume").gameObject);
+        }
+        public void Clear() { Show(""); }
+        public void Credits()
+        {
+            Show("credits");
+            var d = Save.Data;
+            pages["credits"].transform.Find("Stats").GetComponent<Text>().text =
+                $"Climbed in {Clock(d.finishTime)}\nFalls {d.falls}   ·   fallen {d.fallen:0} m   ·   longest {d.biggest:0} m\nSea swims {d.seaFalls}   ·   recalls {d.recalls}   ·   embers left {d.embers}";
+            StartCoroutine(Roll(pages["credits"].transform.Find("Roll") as RectTransform));
+            Select(pages["credits"].transform.Find("Menu/Wander").gameObject);
+        }
+        public void ZoneCard(Zone z) { StopCoroutine(nameof(CardRoutine)); StartCoroutine(CardRoutine(z)); }
+        public void Toast(string s) { toasts.Enqueue(s); }
+
+        public IEnumerator Fade(float target, float secs)
+        {
+            float from = fade.color.a;
+            for (float t = 0; t < secs; t += Time.unscaledDeltaTime) { fade.color = new Color(0, 0, 0, Mathf.Lerp(from, target, t / secs)); yield return null; }
+            fade.color = new Color(0, 0, 0, target);
+        }
+
+        // ---------------------------------------------------------------- frame
+
+        void Update()
+        {
+            In.Poll();
+            var g = Game.I; var d = Save.Data;
+            if (page == "loading" && Course.I)
+            {
+                loadBar.fillAmount = Mathf.MoveTowards(loadBar.fillAmount, Course.I.progress, Time.unscaledDeltaTime * 2);
+                loadStatus.text = Course.I.status;
+            }
+            if (In.Back && Time.frameCount != pageFrame)
+            {
+                if (page == "settings" || page == "stats") { Sfx.Ui("ui_back"); Show(returnTo); if (returnTo == "pause") Pause(); else Title(); }
+                else if (page == "confirm") { Sfx.Ui("ui_back"); Title(); }
+            }
+            // keep something selected for pads and keys
+            var es = EventSystem.current;
+            if (es && page != "" && page != "hud" && page != "loading")
+            {
+                var sel = es.currentSelectedGameObject;
+                if ((!sel || !sel.activeInHierarchy) && In.Last != Device.Touch && (In.Move.sqrMagnitude > .2f || In.Confirm)) Select(FirstSelectable(pages[page]));
+                if (sel != lastSelected && sel && lastSelected) Sfx.Ui("ui_move", .35f);
+                lastSelected = sel;
+            }
+
+            // subtitles
+            var k = Keeper.I;
+            bool sub = k && d.settings.subtitles == 1 && Time.unscaledTime < k.subtitleUntil && page != "loading";
+            if (sub && subtitle.text != k.subtitle) { subtitle.text = k.subtitle; subBack.rectTransform.sizeDelta = new Vector2(Mathf.Min(1500, subtitle.preferredWidth + 70), subtitle.preferredHeight + 28); }
+            subBack.gameObject.SetActive(sub);
+
+            // toasts
+            if (Time.unscaledTime > toastUntil && toasts.Count > 0) { toast.text = toasts.Dequeue(); toastUntil = Time.unscaledTime + 2.2f; }
+            toastGroup.alpha = Mathf.MoveTowards(toastGroup.alpha, Time.unscaledTime < toastUntil - .3f && page == "hud" ? 1 : 0, Time.unscaledDeltaTime * 4);
+
+            if (page == "hud" && g && g.wick) Hud(g.wick, d);
+            if (touch) touch.SetActive(page == "hud");
+            if (touch && page == "hud") Touch();
+            else { In.TouchMove = Vector2.zero; In.TouchJump = false; }
+        }
+
+        void Hud(Wick w, SaveData d)
+        {
+            float y = w.transform.position.y, top = Zones.All[^1].y1;
+            var z = Zones.At(y);
+            alt.text = $"{Mathf.Max(0, y):0} m";
+            altMarker.anchoredPosition = new Vector2(0, Mathf.Clamp01(y / top) * 460);
+            altBest.anchoredPosition = new Vector2(0, Mathf.Clamp01(d.best / top) * 460);
+            embers.text = "× " + d.embers;
+            float h = w.heat / Wick.HeatMax; heatFill.fillAmount = h;
+            heatGroup.alpha = Mathf.MoveTowards(heatGroup.alpha, h < .995f || w.floating ? 1 : 0, Time.unscaledDeltaTime * (h < .995f ? 6 : 1.2f));
+            heatFill.color = Color.Lerp(new Color(1, .35f, .2f), Ember, h);
+            timer.gameObject.SetActive(d.settings.showTimer == 1); if (d.settings.showTimer == 1) timer.text = Clock(d.time);
+            // the first minute teaches the moves, quietly
+            string tip = null; float t = (float)d.time;
+            bool pad = In.Last == Device.Pad, tch = In.Last == Device.Touch;
+            string jump = pad ? "A" : tch ? "the lantern button" : "Space";
+            if (t < 14) tip = pad ? "Left stick to walk  ·  right stick to look  ·  A to jump" : tch ? "Left thumb to walk  ·  right thumb to look  ·  the lantern button to jump" : "WASD to walk  ·  mouse to look  ·  Space to jump";
+            else if (t < 30 && !w.puffedThisJump && d.falls < 3) tip = $"Press {jump} again in the air for an ember puff";
+            else if (t < 48) tip = $"Hold {jump} while falling to float on your lantern";
+            hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 ? 1 : 0, Time.unscaledDeltaTime * 1.5f);
+            if (tip != null) hint.text = tip;
+        }
+
+        IEnumerator CardRoutine(Zone z)
+        {
+            cardName.text = z.name; cardSub.text = z.subtitle; cardAlt.text = $"{Roman(z.index + 1)}   ·   {z.y0:0} m";
+            yield return new WaitForSecondsRealtime(.4f);
+            for (float t = 0; t < 1; t += Time.unscaledDeltaTime) { card.alpha = t; yield return null; }
+            card.alpha = 1; yield return new WaitForSecondsRealtime(3.2f);
+            for (float t = 1; t > 0; t -= Time.unscaledDeltaTime * .7f) { card.alpha = t; yield return null; }
+            card.alpha = 0;
+        }
+
+        IEnumerator Roll(RectTransform r)
+        {
+            float h = ((Text)r.GetComponent<Text>()).preferredHeight;
+            for (float y = -560; y < h + 560 && page == "credits"; y += Time.unscaledDeltaTime * 46) { r.anchoredPosition = new Vector2(0, y); yield return null; }
+        }
+
+        // ---------------------------------------------------------------- pages
+
+        void Show(string p)
+        {
+            page = p; pageFrame = Time.frameCount;
+            foreach (var kv in pages) kv.Value.SetActive(kv.Key == p);
+            hud.SetActive(p == "hud");
+            if (p == "" || p == "hud") EventSystem.current?.SetSelectedGameObject(null);
+        }
+        GameObject Page(string name, bool dark)
+        {
+            var g = Rect(name, safe, Vector2.zero, Vector2.one).gameObject;
+            if (dark) { var bg = Img("Back", g.transform, new Color(.02f, .025f, .05f, .7f)); Fill(bg.rectTransform); bg.transform.SetParent(root, false); bg.transform.SetParent(g.transform, true); Fill(bg.rectTransform, -200, -200); }
+            pages[name] = g; return g;
+        }
+
+        void BuildLoading()
+        {
+            var p = Page("loading", false);
+            var bg = Img("Back", p.transform, Night); Fill(bg.rectTransform, -200, -200);
+            var t = Label(p.transform, "Moonwick", serif, 120, Cream, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 70), new Vector2(1200, 170));
+            var barBack = Img("Bar", p.transform, new Color(1, 1, 1, .1f)); Anchor(barBack.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -60), new Vector2(520, 6));
+            loadBar = Img("Fill", barBack.transform, Ember); Fill(loadBar.rectTransform); loadBar.type = Image.Type.Filled; loadBar.fillMethod = Image.FillMethod.Horizontal; loadBar.fillAmount = 0; loadBar.sprite = null;
+            loadStatus = Label(p.transform, "Stacking the world…", sans, 26, Dim, TextAnchor.MiddleCenter); Anchor(loadStatus.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -105), new Vector2(1000, 40));
+        }
+
+        void BuildTitle()
+        {
+            var p = Page("title", false);
+            var shade = Img("Shade", p.transform, new Color(0, 0, 0, .45f)); shade.sprite = soft; Anchor(shade.rectTransform, new Vector2(0, .5f), new Vector2(380, 0), new Vector2(1400, 1600));
+            var t = Label(p.transform, "Moonwick", serif, 150, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(520, 230), new Vector2(1000, 200), new Vector2(0, .5f));
+            t.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -4);
+            var s = Label(p.transform, "Climb the junk of the world. Light the moon.", sans, 32, Dim, TextAnchor.UpperLeft); Anchor(s.rectTransform, new Vector2(0, .5f), new Vector2(526, 120), new Vector2(1000, 50), new Vector2(0, .5f));
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(526, -90), new Vector2(0, .5f));
+            Btn(m, "Continue", "Continue the climb", () => Game.I.Begin(false));
+            Btn(m, "New", "New climb", () => { if (Save.Data.started) { Show("confirm"); Select(FirstSelectable(pages["confirm"])); } else Game.I.Begin(true); });
+            Btn(m, "Settings", "Settings", () => OpenSettings("title"));
+            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer) Btn(m, "Quit", "Quit", Application.Quit);
+            var best = Label(p.transform, "", sans, 24, Dim, TextAnchor.LowerLeft); best.name = "Best"; Anchor(best.rectTransform, new Vector2(0, 0), new Vector2(526, 70), new Vector2(1200, 40), new Vector2(0, 0));
+            var v = Label(p.transform, "v" + Application.version, sans, 20, new Color(1, 1, 1, .3f), TextAnchor.LowerRight); Anchor(v.rectTransform, new Vector2(1, 0), new Vector2(-40, 30), new Vector2(300, 30), new Vector2(1, 0));
+        }
+
+        void BuildConfirm()
+        {
+            var p = Page("confirm", true);
+            var t = Label(p.transform, "Start again from the harbour?", serif, 56, Cream, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 120), new Vector2(1400, 90));
+            var s = Label(p.transform, "Your beacons will go out and your embers will be lost.", sans, 28, Dim, TextAnchor.MiddleCenter); Anchor(s.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 55), new Vector2(1400, 50));
+            var m = Menu(p.transform, new Vector2(.5f, .5f), new Vector2(0, -60), new Vector2(.5f, .5f), TextAnchor.UpperCenter);
+            Btn(m, "No", "Keep my climb", () => { Sfx.Ui("ui_back"); Title(); });
+            Btn(m, "Yes", "Start over", () => Game.I.Begin(true));
+        }
+
+        void BuildPause()
+        {
+            var p = Page("pause", true);
+            var t = Label(p.transform, "Paused", serif, 90, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 230), new Vector2(900, 130), new Vector2(0, .5f));
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(206, -40), new Vector2(0, .5f));
+            Btn(m, "Resume", "Keep climbing", () => Game.I.Pause(false));
+            Btn(m, "Recall", "Recall to beacon", () => { Game.I.Pause(false); Game.I.Recall(); });
+            Btn(m, "Settings", "Settings", () => OpenSettings("pause"));
+            Btn(m, "Stats", "Your climb", () => { returnTo = "pause"; Show("stats"); FillStats(); Select(FirstSelectable(pages["stats"])); });
+            Btn(m, "Title", "Save and go to title", () => Game.I.SaveAndQuit(false));
+            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer) Btn(m, "Quit", "Save and quit", () => Game.I.SaveAndQuit(true));
+        }
+
+        void OpenSettings(string from)
+        {
+            returnTo = from; Show("settings");
+            foreach (var r in pages["settings"].GetComponentsInChildren<Row>(true)) r.Refresh();
+            Select(FirstSelectable(pages["settings"]));
+        }
+
+        void BuildSettings()
+        {
+            var p = Page("settings", true);
+            var t = Label(p.transform, "Settings", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 350), new Vector2(900, 120), new Vector2(0, .5f));
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(206, 230), new Vector2(0, 1), TextAnchor.UpperLeft, 4);
+            var s = Save.Data.settings;
+            Func<float, string> pct = v => Mathf.RoundToInt(v * 100) + "%";
+            Func<int, string> onOff = v => v == 1 ? "On" : "Off";
+            Opt(m, "Music", () => pct(Save.Data.settings.music), i => Save.Data.settings.music = Step(Save.Data.settings.music, i));
+            Opt(m, "Sound", () => pct(Save.Data.settings.sfx), i => Save.Data.settings.sfx = Step(Save.Data.settings.sfx, i));
+            Opt(m, "Keeper's voice", () => pct(Save.Data.settings.voice), i => Save.Data.settings.voice = Step(Save.Data.settings.voice, i));
+            Opt(m, "The Keeper speaks", () => Save.Data.settings.keeper == 1 ? "Yes" : "Never", i => { Save.Data.settings.keeper ^= 1; if (Save.Data.settings.keeper == 0) Keeper.I?.Hush(); });
+            Opt(m, "Subtitles", () => onOff(Save.Data.settings.subtitles), i => Save.Data.settings.subtitles ^= 1);
+            Opt(m, "Look speed", () => Save.Data.settings.sensitivity.ToString("0.0") + "×", i => Save.Data.settings.sensitivity = Mathf.Clamp(Mathf.Round((Save.Data.settings.sensitivity + i * .1f) * 10) / 10, .2f, 3));
+            Opt(m, "Invert look", () => onOff(Save.Data.settings.invertY), i => Save.Data.settings.invertY ^= 1);
+            Opt(m, "Rumble", () => onOff(Save.Data.settings.rumble), i => Save.Data.settings.rumble ^= 1);
+            Opt(m, "Timer", () => onOff(Save.Data.settings.showTimer), i => Save.Data.settings.showTimer ^= 1);
+            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer)
+                Opt(m, "Graphics", () => Gfx.Names[Mathf.Clamp(Save.Data.settings.quality, 0, 3)], i => Save.Data.settings.quality = (Mathf.Clamp(Save.Data.settings.quality, 0, 3) + i + 4) % 4);
+            Btn(m, "Back", "Back", () => { Sfx.Ui("ui_back"); if (returnTo == "pause") Pause(); else Title(); });
+            _ = s;
+        }
+        static float Step(float v, int i) => Mathf.Clamp01(Mathf.Round(v * 10 + i) / 10);
+
+        void BuildStats()
+        {
+            var p = Page("stats", true);
+            var t = Label(p.transform, "Your climb", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 300), new Vector2(900, 120), new Vector2(0, .5f));
+            var body = Label(p.transform, "", sans, 34, Cream, TextAnchor.UpperLeft); body.name = "Body"; body.lineSpacing = 1.25f;
+            Anchor(body.rectTransform, new Vector2(0, .5f), new Vector2(206, 200), new Vector2(1100, 520), new Vector2(0, 1));
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(206, -330), new Vector2(0, .5f));
+            Btn(m, "Back", "Back", () => { Sfx.Ui("ui_back"); Pause(); });
+        }
+        void FillStats()
+        {
+            var d = Save.Data; int lit = Mathf.Max(0, d.beacon + 1), all = Game.I && Game.I.course ? Game.I.course.beacons.Count : 0;
+            string Row(string a, string b) => $"<color=#F5EBD1A0>{a}</color>    {b}\n";
+            pages["stats"].transform.Find("Body").GetComponent<Text>().text =
+                Row("Time climbing", Clock(d.time)) + Row("Highest", $"{d.best:0} m  ({Zones.At(d.best).name})") + Row("Beacons lit", $"{lit} of {all}") +
+                Row("Embers", d.embers.ToString()) + Row("Falls", d.falls.ToString()) + Row("Distance fallen", $"{d.fallen:0} m") +
+                Row("Longest fall", $"{d.biggest:0} m") + Row("Swims in the sea", d.seaFalls.ToString()) + Row("Recalls", d.recalls.ToString());
+        }
+
+        void BuildCredits()
+        {
+            var p = Page("credits", false);
+            var bg = Img("Back", p.transform, new Color(0, 0, 0, .55f)); Fill(bg.rectTransform, -200, -200);
+            var mask = Rect("Mask", p.transform, new Vector2(.5f, 0), new Vector2(.5f, 1)); mask.sizeDelta = new Vector2(1000, 0); mask.gameObject.AddComponent<RectMask2D>();
+            var roll = Label(mask, CreditsText, sans, 30, Cream, TextAnchor.UpperCenter); roll.name = "Roll"; roll.lineSpacing = 1.2f; roll.supportRichText = true;
+            var rr = roll.rectTransform; rr.anchorMin = rr.anchorMax = new Vector2(.5f, 0); rr.pivot = new Vector2(.5f, 1); rr.sizeDelta = new Vector2(1000, 3000);
+            var stats = Label(p.transform, "", sans, 26, Dim, TextAnchor.LowerLeft); stats.name = "Stats"; Anchor(stats.rectTransform, new Vector2(0, 0), new Vector2(80, 210), new Vector2(900, 120), new Vector2(0, 0));
+            var m = Menu(p.transform, new Vector2(0, 0), new Vector2(80, 170), new Vector2(0, 1));
+            Btn(m, "Wander", "Keep wandering", () => Game.I.ContinueAfterEnding());
+            Btn(m, "Title", "Title", () => Game.I.SaveAndQuit(false));
+        }
+
+        const string CreditsText =
+            "<size=90>Moonwick</size>\n\n\n" +
+            "A climb by\n<b>nearbycoder</b>\n\n\n" +
+            "Built in Unity 6 and Blender\nSounds, music and the Keeper's voice made with ElevenLabs\n\n\n" +
+            "Young Serif by Noël Leu\nNunito by Vernon Adams, Cyreal and Jacques Le Bailly\n(SIL Open Font License)\n\n\n" +
+            "With thanks to every rowboat, teacup, kite, bell,\nbook, drum, toadstool, anvil, icicle and moth\nthat agreed to be stood on.\n\n\n" +
+            "<i>The lighthouse keeps.</i>";
+
+        void BuildHud()
+        {
+            hud = Rect("HUD", safe, Vector2.zero, Vector2.one).gameObject;
+            // altitude rail, left
+            var rail = Img("Rail", hud.transform, new Color(1, 1, 1, .18f)); Anchor(rail.rectTransform, new Vector2(0, .5f), new Vector2(64, 0), new Vector2(3, 460));
+            float top = Zones.All[^1].y1;
+            foreach (var z in Zones.All)
+            {
+                var tick = Img("Tick", rail.transform, new Color(1, 1, 1, .35f)); var tr = tick.rectTransform; tr.anchorMin = tr.anchorMax = new Vector2(.5f, 0); tr.sizeDelta = new Vector2(12, 2); tr.anchoredPosition = new Vector2(0, z.y0 / top * 460);
+            }
+            var moon = Img("Moon", rail.transform, new Color(1, .93f, .78f, .8f)); moon.sprite = dot; var mr = moon.rectTransform; mr.anchorMin = mr.anchorMax = new Vector2(.5f, 1); mr.sizeDelta = new Vector2(16, 16); mr.anchoredPosition = new Vector2(0, 14);
+            var best = Img("Best", rail.transform, Dim); altBest = best.rectTransform; altBest.anchorMin = altBest.anchorMax = new Vector2(.5f, 0); altBest.sizeDelta = new Vector2(18, 2);
+            var mark = Rect("Marker", rail.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); altMarker = mark; mark.sizeDelta = new Vector2(14, 14);
+            var md = Img("Dot", mark, Ember); md.sprite = dot; Fill(md.rectTransform);
+            var glow = Img("Glow", mark, new Color(1, .6f, .25f, .35f)); glow.sprite = soft; Anchor(glow.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(50, 50));
+            alt = Label(mark, "0 m", sans, 26, Cream, TextAnchor.MiddleLeft); Anchor(alt.rectTransform, new Vector2(.5f, .5f), new Vector2(22, 0), new Vector2(200, 36), new Vector2(0, .5f));
+            alt.gameObject.AddComponent<Shadow>();
+            // embers and heat, top left
+            var e = Img("Ember", hud.transform, Ember); e.sprite = dot; Anchor(e.rectTransform, new Vector2(0, 1), new Vector2(60, -60), new Vector2(22, 22));
+            var eg = Img("Glow", e.transform, new Color(1, .55f, .2f, .5f)); eg.sprite = soft; Anchor(eg.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(70, 70)); eg.transform.SetAsFirstSibling();
+            embers = Label(hud.transform, "× 3", sans, 34, Cream, TextAnchor.MiddleLeft); Anchor(embers.rectTransform, new Vector2(0, 1), new Vector2(84, -60), new Vector2(200, 44), new Vector2(0, .5f));
+            embers.gameObject.AddComponent<Shadow>();
+            var heat = Rect("Heat", hud.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); heat.anchoredPosition = new Vector2(0, 190); heat.sizeDelta = new Vector2(160, 6);
+            heatGroup = heat.gameObject.AddComponent<CanvasGroup>(); heatGroup.alpha = 0;
+            var hb = Img("Back", heat, new Color(0, 0, 0, .4f)); Fill(hb.rectTransform, -2, -2);
+            heatFill = Img("Fill", heat, Ember); Fill(heatFill.rectTransform); heatFill.sprite = null; heatFill.type = Image.Type.Filled; heatFill.fillMethod = Image.FillMethod.Horizontal; heatFill.fillOrigin = 0;
+            timer = Label(hud.transform, "", sans, 28, Dim, TextAnchor.MiddleRight); Anchor(timer.rectTransform, new Vector2(1, 1), new Vector2(-50, -56), new Vector2(300, 40), new Vector2(1, .5f));
+            hint = Label(hud.transform, "", sans, 28, Cream, TextAnchor.MiddleCenter); Anchor(hint.rectTransform, new Vector2(.5f, 0), new Vector2(0, 230), new Vector2(1600, 44));
+            hint.gameObject.AddComponent<Shadow>(); hintGroup = hint.gameObject.AddComponent<CanvasGroup>(); hintGroup.alpha = 0;
+        }
+
+        void BuildCard()
+        {
+            var c = Rect("Zone card", safe, new Vector2(.5f, .5f), new Vector2(.5f, .5f)); c.anchoredPosition = new Vector2(0, 250); c.sizeDelta = new Vector2(1400, 260);
+            card = c.gameObject.AddComponent<CanvasGroup>(); card.alpha = 0; card.blocksRaycasts = false;
+            var sh = Img("Shade", c, new Color(0, 0, 0, .35f)); sh.sprite = soft; Fill(sh.rectTransform, -60, -10);
+            cardAlt = Label(c, "", sans, 26, Ember, TextAnchor.MiddleCenter); Anchor(cardAlt.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 80), new Vector2(1200, 40));
+            cardName = Label(c, "", serif, 96, Cream, TextAnchor.MiddleCenter); Anchor(cardName.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 6), new Vector2(1400, 130));
+            cardName.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -3);
+            cardSub = Label(c, "", sans, 32, Dim, TextAnchor.MiddleCenter); Anchor(cardSub.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -74), new Vector2(1400, 50));
+        }
+
+        void BuildToast()
+        {
+            var b = Img("Toast", safe, Ink); b.sprite = round; b.type = Image.Type.Sliced; Anchor(b.rectTransform, new Vector2(.5f, 1), new Vector2(0, -80), new Vector2(420, 60));
+            toastGroup = b.gameObject.AddComponent<CanvasGroup>(); toastGroup.alpha = 0; toastGroup.blocksRaycasts = false;
+            toast = Label(b.transform, "", sans, 30, Cream, TextAnchor.MiddleCenter); Fill(toast.rectTransform);
+        }
+
+        // ---------------------------------------------------------------- touch
+
+        RectTransform stickBase, stickKnob, jumpButton; Image jumpImage;
+        int moveId = -1, lookId = -1, jumpId = -1; Vector2 moveOrigin;
+        void BuildTouch()
+        {
+            touch = Rect("Touch", safe, Vector2.zero, Vector2.one).gameObject;
+            var sb = Img("Stick", touch.transform, new Color(1, 1, 1, .12f)); sb.sprite = dot; sb.raycastTarget = false; stickBase = sb.rectTransform; stickBase.anchorMin = stickBase.anchorMax = Vector2.zero; stickBase.sizeDelta = new Vector2(230, 230); stickBase.anchoredPosition = new Vector2(260, 250);
+            var kn = Img("Knob", stickBase, new Color(1, 1, 1, .4f)); kn.sprite = dot; kn.raycastTarget = false; stickKnob = kn.rectTransform; Anchor(stickKnob, new Vector2(.5f, .5f), Vector2.zero, new Vector2(100, 100));
+            jumpImage = Img("Jump", touch.transform, new Color(1, .66f, .3f, .35f)); jumpImage.sprite = dot; jumpImage.raycastTarget = false; jumpButton = jumpImage.rectTransform;
+            jumpButton.anchorMin = jumpButton.anchorMax = new Vector2(1, 0); jumpButton.sizeDelta = new Vector2(190, 190); jumpButton.anchoredPosition = new Vector2(-230, 230);
+            var jl = Label(jumpButton, "Jump", sans, 30, Cream, TextAnchor.MiddleCenter); Fill(jl.rectTransform); jl.raycastTarget = false;
+            var pb = Img("Pause", touch.transform, new Color(0, 0, 0, .3f)); pb.sprite = dot; Anchor(pb.rectTransform, new Vector2(1, 1), new Vector2(-80, -80), new Vector2(90, 90));
+            var pl = Label(pb.transform, "II", sans, 34, Cream, TextAnchor.MiddleCenter); Fill(pl.rectTransform); pl.raycastTarget = false;
+            var btn = pb.gameObject.AddComponent<Button>(); btn.onClick.AddListener(() => In.TouchPause = true); btn.navigation = new Navigation { mode = Navigation.Mode.None };
+        }
+
+        void Touch()
+        {
+            var ts = UnityEngine.InputSystem.Touchscreen.current; if (ts == null) return;
+            float scale = canvas.scaleFactor; bool jumpHeld = false; Vector2 move = Vector2.zero;
+            var seen = new HashSet<int>();
+            foreach (var t in ts.touches)
+            {
+                if (!t.isInProgress) continue;
+                int id = t.touchId.ReadValue(); seen.Add(id);
+                Vector2 pos = t.position.ReadValue();
+                var phase = t.phase.ReadValue();
+                if (phase == UnityEngine.InputSystem.TouchPhase.Began)
+                {
+                    Vector2 jp = RectTransformUtility.WorldToScreenPoint(null, jumpButton.position);
+                    if ((pos - jp).magnitude < 120 * scale) { jumpId = id; In.TouchJumpDown = true; }
+                    else if (pos.y > Screen.height * .82f && pos.x > Screen.width * .85f) { }
+                    else if (pos.x < Screen.width * .42f) { moveId = id; moveOrigin = pos; }
+                    else lookId = id;
+                }
+                if (id == jumpId) jumpHeld = true;
+                if (id == moveId)
+                {
+                    Vector2 d = (pos - moveOrigin) / (95 * scale);
+                    if (d.magnitude > 1.4f) { moveOrigin = pos - d.normalized * 1.4f * 95 * scale; d = d.normalized * 1.4f; }
+                    move = Vector2.ClampMagnitude(d, 1);
+                    stickBase.position = moveOrigin; stickKnob.anchoredPosition = Vector2.ClampMagnitude(d, 1) * 80;
+                }
+                if (id == lookId) { Vector2 d = t.delta.ReadValue(); In.TouchLook += new Vector2(d.x, d.y) * (.18f / Mathf.Max(1, scale)) * Save.Data.settings.sensitivity; }
+            }
+            if (!seen.Contains(moveId)) { moveId = -1; stickKnob.anchoredPosition = Vector2.zero; stickBase.anchoredPosition = new Vector2(260, 250); }
+            if (!seen.Contains(lookId)) lookId = -1;
+            if (!seen.Contains(jumpId)) jumpId = -1;
+            In.TouchMove = move; In.TouchJump = jumpHeld;
+            jumpImage.color = new Color(1, .66f, .3f, jumpHeld ? .6f : .35f);
+        }
+
+        // ---------------------------------------------------------------- building blocks
+
+        void FitSafe()
+        {
+            var s = Screen.safeArea; if (Screen.width <= 0) return;
+            safe.anchorMin = new Vector2(s.xMin / Screen.width, s.yMin / Screen.height);
+            safe.anchorMax = new Vector2(s.xMax / Screen.width, s.yMax / Screen.height);
+        }
+        Rect lastSafe;
+        void LateUpdate() { if (Screen.safeArea != lastSafe) { lastSafe = Screen.safeArea; FitSafe(); } }
+
+        static RectTransform Rect(string name, Transform parent, Vector2 min, Vector2 max)
+        {
+            var g = new GameObject(name, typeof(RectTransform)); var r = (RectTransform)g.transform; r.SetParent(parent, false);
+            r.anchorMin = min; r.anchorMax = max; r.offsetMin = r.offsetMax = Vector2.zero; return r;
+        }
+        static void Fill(RectTransform r, float x = 0, float y = 0) { r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = new Vector2(x, y); r.offsetMax = new Vector2(-x, -y); }
+        static void Anchor(RectTransform r, Vector2 anchor, Vector2 pos, Vector2 size, Vector2? pivot = null)
+        {
+            r.anchorMin = r.anchorMax = anchor; r.pivot = pivot ?? new Vector2(.5f, .5f); r.anchoredPosition = pos; r.sizeDelta = size;
+        }
+        static Image Img(string name, Transform parent, Color c)
+        {
+            var r = Rect(name, parent, Vector2.zero, Vector2.one); var i = r.gameObject.AddComponent<Image>(); i.color = c; i.raycastTarget = false; return i;
+        }
+        static Text Label(Transform parent, string s, Font f, int size, Color c, TextAnchor a)
+        {
+            var r = Rect("Text", parent, Vector2.zero, Vector2.one); var t = r.gameObject.AddComponent<Text>();
+            t.font = f; t.fontSize = size; t.color = c; t.alignment = a; t.text = s; t.raycastTarget = false; t.supportRichText = true;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
+        }
+        static RectTransform Menu(Transform parent, Vector2 anchor, Vector2 pos, Vector2 pivot, TextAnchor align = TextAnchor.UpperLeft, float spacing = 8)
+        {
+            var r = Rect("Menu", parent, anchor, anchor); r.pivot = pivot; r.anchoredPosition = pos; r.sizeDelta = new Vector2(900, 600);
+            var v = r.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = align; v.spacing = spacing; v.childForceExpandHeight = false; v.childForceExpandWidth = false; v.childControlHeight = v.childControlWidth = true;
+            if (pivot.y < .99f) { r.pivot = new Vector2(pivot.x, 1); }
+            return r;
+        }
+        Button Btn(Transform menu, string name, string label, Action click)
+        {
+            var bg = Img(name, menu, Color.white); bg.sprite = round; bg.type = Image.Type.Sliced; bg.raycastTarget = true;
+            var le = bg.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = 64; le.preferredWidth = 620;
+            var t = Label(bg.transform, label, sans, 36, Cream, TextAnchor.MiddleLeft); Fill(t.rectTransform, 26, 0);
+            var b = bg.gameObject.AddComponent<Button>(); Tint(b, bg);
+            b.onClick.AddListener(() => { Sfx.Ui("ui_select"); click(); });
+            return b;
+        }
+        Row Opt(Transform menu, string label, Func<string> get, Action<int> step)
+        {
+            var bg = Img(label, menu, Color.white); bg.sprite = round; bg.type = Image.Type.Sliced; bg.raycastTarget = true;
+            var le = bg.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = 56; le.preferredWidth = 760;
+            var t = Label(bg.transform, label, sans, 32, Cream, TextAnchor.MiddleLeft); Fill(t.rectTransform, 26, 0);
+            var v = Label(bg.transform, "", sans, 32, Ember, TextAnchor.MiddleRight); Fill(v.rectTransform, 26, 0);
+            var r = bg.gameObject.AddComponent<Row>(); r.get = get; r.step = i => { step(i); Game.I?.ApplySettings(); Save.Write(); }; r.value = v; Tint(r, bg);
+            return r;
+        }
+        static void Tint(Selectable s, Image bg)
+        {
+            s.targetGraphic = bg; s.transition = Selectable.Transition.ColorTint;
+            var c = s.colors; c.normalColor = new Color(1, 1, 1, 0); c.highlightedColor = new Color(1, .7f, .35f, .22f); c.selectedColor = new Color(1, .7f, .35f, .3f);
+            c.pressedColor = new Color(1, .7f, .35f, .5f); c.colorMultiplier = 1; c.fadeDuration = .08f; s.colors = c;
+        }
+        static GameObject FirstSelectable(GameObject p) { foreach (var s in p.GetComponentsInChildren<Selectable>()) if (s.gameObject.activeInHierarchy && s.navigation.mode != Navigation.Mode.None) return s.gameObject; return null; }
+        void Select(GameObject g) { if (EventSystem.current) { EventSystem.current.SetSelectedGameObject(null); EventSystem.current.SetSelectedGameObject(g); } lastSelected = g; }
+
+        static Sprite MakeRound(int size, int radius, bool feather)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[size * size]; float h = size / 2f;
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+                {
+                    float a;
+                    if (feather) { float d = new Vector2(x + .5f - h, y + .5f - h).magnitude / h; a = Mathf.Clamp01(1 - d); a = a * a * (3 - 2 * a); }
+                    else
+                    {
+                        float dx = Mathf.Max(0, Mathf.Abs(x + .5f - h) - (h - radius)), dy = Mathf.Max(0, Mathf.Abs(y + .5f - h) - (h - radius));
+                        a = Mathf.Clamp01(radius - new Vector2(dx, dy).magnitude + .5f);
+                    }
+                    px[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                }
+            tex.SetPixels32(px); tex.Apply();
+            float b = feather ? 0 : radius;
+            return Sprite.Create(tex, new UnityEngine.Rect(0, 0, size, size), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
+        }
+
+        public static string Clock(double secs)
+        {
+            var t = TimeSpan.FromSeconds(secs);
+            return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+        }
+        static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", 5 => "V", 6 => "VI", 7 => "VII", 8 => "VIII", 9 => "IX", 10 => "X", 11 => "XI", 12 => "XII", _ => n.ToString() };
+    }
+
+    /// A settings line: left and right change it, select or click steps it on.
+    public class Row : Selectable, ISubmitHandler, IPointerClickHandler
+    {
+        public Func<string> get; public Action<int> step; public Text value;
+        public void Refresh() { if (value != null && get != null) value.text = "‹  " + get() + "  ›"; }
+        void Change(int i) { step?.Invoke(i); Refresh(); Sfx.Ui("ui_move", .5f); }
+        public override void OnMove(AxisEventData e)
+        {
+            if (e.moveDir == MoveDirection.Left) { Change(-1); e.Use(); return; }
+            if (e.moveDir == MoveDirection.Right) { Change(1); e.Use(); return; }
+            base.OnMove(e);
+        }
+        public void OnSubmit(BaseEventData e) => Change(1);
+        public void OnPointerClick(PointerEventData e)
+        {
+            var r = (RectTransform)transform;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(r, e.position, e.pressEventCamera, out var lp);
+            float x = (lp.x - r.rect.xMin) / r.rect.width;
+            Change(x > .62f && x < .82f ? -1 : 1);
+        }
+    }
+}

@@ -1,0 +1,26 @@
+using System.IO;
+using UnityEngine;
+
+namespace MW
+{
+    /// Renders the main camera (and the UI, if asked) to a PNG. Works in a batch-mode editor where screen capture doesn't.
+    public static class Shot
+    {
+        public static string Take(string path, bool ui = true, int w = 1920, int h = 1080)
+        {
+            var cam = Camera.main; if (!cam) return "no camera";
+            var canvas = Ui.I ? Ui.I.GetComponent<Canvas>() : null;
+            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
+            var old = cam.targetTexture;
+            if (canvas && ui) { canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam; canvas.planeDistance = cam.nearClipPlane + .05f; Canvas.ForceUpdateCanvases(); }
+            cam.targetTexture = rt; cam.Render(); cam.targetTexture = old;
+            if (canvas && ui) canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var prev = RenderTexture.active; RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false); tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply();
+            RenderTexture.active = prev; rt.Release(); Object.Destroy(rt);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+            File.WriteAllBytes(path, tex.EncodeToPNG()); Object.Destroy(tex);
+            return path;
+        }
+    }
+}

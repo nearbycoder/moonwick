@@ -1,0 +1,23 @@
+# Thunderhead Foundry (z09) materials: storm grey-blue, black iron, copper, hot orange glow.
+PAL = {
+    'Fd_Iron':       ('#2C2E36', .85, .42, 0),
+    'Fd_IronBlue':   ('#3E4A5E', .70, .50, 0),
+    'Fd_SteelFace':  ('#9AA3B2', 1., .80, 0),
+    'Fd_Rust':       ('#8C4A2C', .30, .22, 0),
+    'Fd_CopperDark': ('#8E4A2C', 1., .55, 0),
+    'Fd_Hazard':     ('#E8A322', .0, .55, 0),
+    'Fd_Molten':     ('#FF6A14', .0, .60, 8),
+    'Fd_MoltenHot':  ('#FFD25A', .0, .60, 10),
+    'Fd_HotIron':    ('#C2301A', .0, .50, 2.5),
+    'Fd_Slag':       ('#3A2826', .0, .20, 0),
+    'Fd_Clay':       ('#4A3A3C', .0, .30, 0),
+    'Fd_Brick':      ('#6A3A34', .0, .20, 0),
+    'Fd_Insulator':  ('#7CC6D6', .0, .95, 0),
+    'Fd_Leather':    ('#5A3426', .0, .36, 0),
+    'Fd_Wood':       ('#5C4032', .0, .36, 0),
+    'Fd_WoodEnd':    ('#9A7454', .0, .30, 0),
+    'Fd_Cloud':      ('#4E566E', .0, .10, 0),
+    'Fd_CloudDark':  ('#262A3C', .0, .10, 0),
+    'Fd_CloudLit':   ('#7A84A2', .0, .10, 0),
+    'Fd_Lightning':  ('#C6E8FF', .0, .50, 7),
+}
