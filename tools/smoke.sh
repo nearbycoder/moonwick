@@ -71,7 +71,7 @@ smoke_ios() {
   local data; data=$(xcrun simctl get_app_container "$udid" $PKG data)
   mkdir -p "$data/Documents"; rm -f "$data/Documents/smoke.json"; touch "$data/Documents/smoke.flag"
   local t0=$SECONDS
-  xcrun simctl launch "$udid" $PKG >/dev/null
+  xcrun simctl launch --stdout="$dir/log.txt" --stderr="$dir/log.txt" "$udid" $PKG >/dev/null
   wait_for 900 test -f "$data/Documents/smoke.json"
   sleep 1
   cp "$data"/Documents/smoke* "$data"/Documents/course.txt "$dir/" 2>/dev/null
