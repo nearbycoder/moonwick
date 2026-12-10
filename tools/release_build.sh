@@ -59,7 +59,8 @@ unity() {
   grep -aq "MW BUILD .* Succeeded" "$log"
 }
 
-# A copy of the project for one platform. Library/ stays between runs; the first copy starts from game/Library.
+# A copy of the project for one platform, in build/platforms/<target>/game. Library/ stays between runs; the first copy
+# starts from game/Library.
 copy() {
   local dir="$ROOT/build/platforms/$1/game"
   mkdir -p "$dir"
@@ -81,7 +82,7 @@ build_mac() {
 }
 
 build_windows() {
-  local p; p=$(copy windows)
+  local p="$ROOT/build/platforms/windows/game"
   rm -rf "$OUT/Windows"
   MW_OUT="$OUT" unity "$p" Win64 Windows windows || return 1
   rm -rf "$OUT"/Windows/*DoNotShip
@@ -90,7 +91,7 @@ build_windows() {
 }
 
 build_linux() {
-  local p; p=$(copy linux)
+  local p="$ROOT/build/platforms/linux/game"
   rm -rf "$OUT/Linux"
   MW_OUT="$OUT" unity "$p" Linux64 Linux linux || return 1
   rm -rf "$OUT"/Linux/*DoNotShip
@@ -98,7 +99,7 @@ build_linux() {
 }
 
 build_android() {
-  local p; p=$(copy android)
+  local p="$ROOT/build/platforms/android/game"
   if [ ! -f "$KEYDIR/moonwick.keystore" ]; then
     echo "  [android] making the release key in $KEYDIR (back it up)"
     mkdir -p "$KEYDIR"; chmod 700 "$KEYDIR" "$(dirname "$KEYDIR")"
@@ -115,7 +116,7 @@ build_android() {
 }
 
 build_ios() {
-  local p; p=$(copy ios)
+  local p="$ROOT/build/platforms/ios/game"
   rm -rf "$OUT/iOS"
   MW_OUT="$OUT" MW_TEAM="$TEAM" unity "$p" iOS Ios ios || return 1
   # The development profile for every app id on the team, made by Xcode. Without it there is only the Xcode project.
@@ -149,6 +150,8 @@ build_ios() {
 }
 
 echo "Moonwick ${MW_VERSION:-(version from git)} build $MW_BUILD from $COMMIT: ${targets[*]}"
+# Copy the project for each platform before any Unity starts, so nothing changes game/Library while it's copied.
+for t in "${targets[@]}"; do [ "$t" = mac ] || copy "$t" >/dev/null; done
 pids=()
 for t in "${targets[@]}"; do
   ( set -e; t0=$SECONDS; "build_$t" && echo "  [$t] done in $((SECONDS - t0))s" || { echo "  [$t] FAILED, see build/logs/$t.log"; exit 1; } ) &

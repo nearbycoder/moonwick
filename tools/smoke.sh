@@ -1,0 +1,169 @@
+#!/bin/bash
+# Smoke-tests the built players (see game/Assets/Scripts/Dev/Smoke.cs) and checks they all build the same course.
+#
+#   tools/smoke.sh [mac] [mac-x64] [ios] [android] [static]       (default: all of them)
+#
+#   mac       Builds/Moonwick.app, run headless on this Mac (-batchmode draws offscreen fine)
+#   mac-x64   the same app under Rosetta, as a stand-in for an Intel Mac's x64 Mono
+#   ios       a simulator build (Builder.Ios with MW_SIM=1, in build/platforms/ios-sim), on the iPhone 17 simulator
+#   android   Builds/Moonwick-Android.apk on an arm64 emulator (AVD MW_Phone, made from Unity's SDK if it's missing)
+#   static    Windows and Linux can't run here: checks the executables' formats and the archives, the Mac icon and the
+#             APK's package and icon
+#
+# Each run writes smoke.json, course.txt (every stop and piece at full precision), smoke_bot.txt and four pictures to
+# build/smoke/<platform>/. At the end it compares every course with the Mac's. Run tools/release_build.sh first.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+U=${UNITY:-/Applications/Unity/Hub/Editor/6000.3.29f1/Unity.app/Contents/MacOS/Unity}
+ED="$(cd "$(dirname "$U")/../../.." && pwd)"
+SDK="$ED/PlaybackEngines/AndroidPlayer/SDK"
+JDK="$ED/PlaybackEngines/AndroidPlayer/OpenJDK"
+PKG=com.nearbycoder.moonwick
+OUT="$ROOT/build/smoke"
+SIM=${MW_SIM_DEVICE:-iPhone 17}
+targets=("$@"); [ ${#targets[@]} -eq 0 ] && targets=(mac mac-x64 ios android static)
+mkdir -p "$OUT" "$ROOT/build/logs"
+
+wait_for() {   # wait_for SECONDS COMMAND...: polls until the command succeeds
+  local until=$((SECONDS + $1)); shift
+  until "$@" >/dev/null 2>&1; do [ $SECONDS -ge $until ] && return 1; sleep 3; done
+}
+
+summary() {   # one line from a smoke.json
+  python3 - "$1" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+print(f"{j['platform']}/{j['arch']} {j['backend']}: load {j['load_seconds']}s, bot {j['bot_passed']}/{j['bot_total']}, "
+      f"exceptions {j['exceptions']}, errors {j['errors']}, fingerprint {j['fingerprint_exact']} (cm {j['fingerprint_cm']}), "
+      f"shots " + ", ".join(f"{s['name']} pink {s.get('pink', '?')}" for s in j['shots']))
+PY
+}
+
+run_mac() {   # run_mac NAME [arch prefix...]
+  local dir="$OUT/$1"; shift
+  rm -rf "$dir" "$OUT/app.app"; mkdir -p "$dir"
+  ditto "$ROOT/Builds/Moonwick.app" "$OUT/app.app"   # a copy, so a rebuild can't pull the app out from under it
+  "$@" "$OUT/app.app/Contents/MacOS/Moonwick" -batchmode -mw-smoke "$dir" -logFile "$dir/log.txt" </dev/null >/dev/null 2>&1
+  rm -rf "$OUT/app.app"
+}
+
+smoke_mac() { run_mac mac; }
+smoke_mac-x64() { run_mac mac-x64 arch -x86_64; }
+
+smoke_ios() {
+  local dir="$OUT/ios" proj="$ROOT/build/platforms/ios-sim/game"
+  rm -rf "$dir"; mkdir -p "$dir" "$proj"
+  [ -d "$proj/Library" ] || rsync -a --exclude '*.lock' --exclude 'Bee/' --exclude 'ScriptAssemblies/' "$ROOT/game/Library/" "$proj/Library/"
+  rsync -a --delete --exclude Library --exclude Temp --exclude Logs --exclude obj --exclude UserSettings "$ROOT/game/" "$proj/"
+  MW_SIM=1 MW_OUT="$ROOT/build/platforms/ios-sim/out" "$U" -batchmode -quit -projectPath "$proj" -buildTarget iOS \
+    -executeMethod MW.EditorTools.Builder.Ios -logFile "$ROOT/build/logs/ios-sim.log" </dev/null >/dev/null 2>&1
+  grep -aE "MW BUILD" "$ROOT/build/logs/ios-sim.log"
+  xcodebuild -project "$ROOT/build/platforms/ios-sim/out/iOS-Simulator/Unity-iPhone.xcodeproj" -scheme Unity-iPhone -configuration Release \
+    -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ROOT/build/platforms/ios-sim/dd" \
+    CODE_SIGNING_ALLOWED=NO build > "$ROOT/build/logs/ios-sim-xcode.log" 2>&1 || { grep -E "error:" "$ROOT/build/logs/ios-sim-xcode.log" | head; return 1; }
+  local app; app=$(ls -d "$ROOT"/build/platforms/ios-sim/dd/Build/Products/Release-iphonesimulator/*.app | head -1)
+  local udid; udid=$(xcrun simctl list devices available | grep -F "    $SIM (" | head -1 | grep -oE '[0-9A-F-]{36}')
+  [ -n "$udid" ] || { echo "no simulator named $SIM"; return 1; }
+  xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b >/dev/null
+  xcrun simctl uninstall "$udid" $PKG 2>/dev/null; xcrun simctl install "$udid" "$app"
+  local data; data=$(xcrun simctl get_app_container "$udid" $PKG data)
+  mkdir -p "$data/Documents"; rm -f "$data/Documents/smoke.json"; touch "$data/Documents/smoke.flag"
+  local t0=$SECONDS
+  xcrun simctl launch "$udid" $PKG >/dev/null
+  wait_for 900 test -f "$data/Documents/smoke.json"
+  sleep 1
+  cp "$data"/Documents/smoke* "$data"/Documents/course.txt "$dir/" 2>/dev/null
+  echo "simulator run took $((SECONDS - t0))s"
+  xcrun simctl terminate "$udid" $PKG 2>/dev/null
+  xcrun simctl launch "$udid" $PKG >/dev/null; sleep 25; xcrun simctl io "$udid" screenshot "$dir/simulator.png" >/dev/null 2>&1
+  xcrun simctl terminate "$udid" $PKG 2>/dev/null; xcrun simctl shutdown "$udid"
+}
+
+smoke_android() {
+  local dir="$OUT/android" adb="$SDK/platform-tools/adb" port=5650
+  rm -rf "$dir"; mkdir -p "$dir"
+  if [ ! -d "$HOME/.android/avd/MW_Phone.avd" ]; then
+    local avdm; avdm=$(ls -d "$SDK"/cmdline-tools/*/bin/avdmanager | tail -1)
+    echo no | JAVA_HOME="$JDK" ANDROID_SDK_ROOT="$SDK" "$avdm" create avd -n MW_Phone -k "system-images;android-36;default;arm64-v8a" \
+      -d pixel_7 >/dev/null 2>&1 \
+      || echo no | JAVA_HOME="$JDK" ANDROID_SDK_ROOT="$SDK" "$avdm" create avd -n MW_Phone -k "system-images;android-36;default;arm64-v8a"
+  fi
+  local emu=emulator-$port
+  ANDROID_SDK_ROOT="$SDK" "$SDK/emulator/emulator" -avd MW_Phone -port $port -no-window -no-audio -no-boot-anim -no-snapshot \
+    -gpu "${MW_EMU_GPU:-host}" -memory 4096 > "$ROOT/build/logs/emulator.log" 2>&1 &
+  local epid=$!
+  wait_for 300 sh -c "'$adb' -s $emu shell getprop sys.boot_completed | grep -q 1" || { echo "emulator didn't boot"; kill $epid; return 1; }
+  "$adb" -s $emu install -r "$ROOT/Builds/Moonwick-Android.apk" >/dev/null
+  local files=/sdcard/Android/data/$PKG/files
+  "$adb" -s $emu shell mkdir -p $files; "$adb" -s $emu shell rm -f $files/smoke.json; "$adb" -s $emu shell touch $files/smoke.flag
+  "$adb" -s $emu logcat -c
+  local t0=$SECONDS
+  # monkey exits with -5 on recent images, so start the launcher activity by name
+  local act; act=$("$adb" -s $emu shell cmd package resolve-activity --brief $PKG | tail -1 | tr -d '\r')
+  "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
+  wait_for 1200 sh -c "'$adb' -s $emu shell ls $files/smoke.json"
+  sleep 2
+  echo "emulator run took $((SECONDS - t0))s"
+  for f in smoke.json course.txt smoke_bot.txt smoke_title.png smoke_harbour.png smoke_carnival.png smoke_moon.png; do
+    "$adb" -s $emu pull $files/$f "$dir/" >/dev/null 2>&1
+  done
+  "$adb" -s $emu logcat -d -s Unity > "$dir/log.txt" 2>/dev/null
+  "$adb" -s $emu shell am force-stop $PKG
+  "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1; sleep 30
+  "$adb" -s $emu exec-out screencap -p > "$dir/emulator.png"
+  "$adb" -s $emu emu kill >/dev/null 2>&1; wait $epid 2>/dev/null
+}
+
+smoke_static() {
+  local B="$ROOT/Builds" ok=1
+  check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; ok=0; fi; }
+  check "Windows exe is PE32+ x86-64" "file '$B/Windows/Moonwick.exe' | grep -q 'PE32+ executable.*x86-64'"
+  check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" "unzip -l '$B/Moonwick-Windows.zip' | grep -q ' Moonwick.exe$' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'UnityPlayer.dll' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'Moonwick_Data/data.unity3d\|Moonwick_Data/level0\|Moonwick_Data/globalgamemanagers'"
+  check "Windows zip has no DoNotShip folder" "! unzip -l '$B/Moonwick-Windows.zip' | grep -q DoNotShip"
+  check "Linux binary is ELF 64-bit x86-64" "file '$B/Linux/Moonwick.x86_64' | grep -q 'ELF 64-bit LSB.*x86-64'"
+  check "Linux tarball holds the executable, UnityPlayer.so and the data" "tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick.x86_64' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'UnityPlayer.so' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick_Data/'"
+  check "Linux executable keeps its x bit" "tar -tvzf '$B/Moonwick-Linux.tar.gz' | grep 'Moonwick.x86_64' | grep -q '^-rwx'"
+  check "Mac app has PlayerIcon.icns" "test -s '$B/Moonwick.app/Contents/Resources/PlayerIcon.icns'"
+  check "Mac app's bundle id is $PKG" "[ \"\$(plutil -extract CFBundleIdentifier raw -o - '$B/Moonwick.app/Contents/Info.plist')\" = $PKG ]"
+  check "Mac zip's app is signed and verifies" "rm -rf '$OUT/zipcheck' && mkdir -p '$OUT/zipcheck' && ditto -x -k '$B/Moonwick-Mac.zip' '$OUT/zipcheck' && codesign --verify --deep --strict '$OUT/zipcheck/Moonwick.app'"
+  check "Mac dmg is signed" "codesign --verify --strict '$B/Moonwick-Mac.dmg'"
+  local aapt; aapt=$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | tail -1)
+  check "APK package is $PKG" "'$aapt' dump badging '$B/Moonwick-Android.apk' | grep -q \"package: name='$PKG'\""
+  check "APK has a launcher icon" "'$aapt' dump badging '$B/Moonwick-Android.apk' | grep -q \"application: label='Moonwick' icon='\""
+  local apksigner; apksigner=$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | tail -1)
+  check "APK is signed with the Moonwick key" "JAVA_HOME='$JDK' PATH='$JDK/bin':\$PATH '$apksigner' verify --print-certs '$B/Moonwick-Android.apk' 2>/dev/null | grep -q 'certificate DN: CN=Moonwick'"
+  check "iOS project exists" "test -d '$B/iOS/Unity-iPhone.xcodeproj'"
+  [ $ok = 1 ]
+}
+
+for t in "${targets[@]}"; do
+  echo "== $t"
+  t0=$SECONDS
+  "smoke_$t"
+  [ -f "$OUT/$t/smoke.json" ] && summary "$OUT/$t/smoke.json"
+  echo "   ($((SECONDS - t0))s)"
+done
+
+# Same course everywhere? Compare with the Mac (arm64) run.
+if [ -f "$OUT/mac/course.txt" ]; then
+  echo "== determinism (against mac)"
+  for t in mac-x64 ios android; do
+    [ -f "$OUT/$t/course.txt" ] || continue
+    if cmp -s "$OUT/mac/course.txt" "$OUT/$t/course.txt"; then echo "  $t: identical to the last bit"
+    else
+      python3 - "$OUT/mac/course.txt" "$OUT/$t/course.txt" "$t" <<'PY'
+import re, sys
+a, b = (open(p).read().splitlines() for p in sys.argv[1:3])
+nums = lambda l: [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?', l.split(' ', 4)[-1])]
+diff = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+worst = max((abs(p - q) for i in diff for p, q in zip(nums(a[i]), nums(b[i]))), default=0)
+names = lambda l: l.split(' ')[:2] if l.startswith('piece ') else l.split(' ')[:4]   # which stop or piece, not where
+same_shape = len(a) == len(b) and all(names(x) == names(y) for x, y in zip(a, b))
+print(f"  {sys.argv[3]}: {len(diff)} of {len(a)} lines differ in the last bits, largest difference {worst:.2e} m"
+      f"{'' if same_shape else ', AND THE STOPS OR PIECES DIFFER'}; first: {a[diff[0]] if diff else '-'}")
+PY
+    fi
+  done
+fi

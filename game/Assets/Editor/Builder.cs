@@ -24,6 +24,16 @@ namespace MW.EditorTools
 
         [MenuItem("Moonwick/Build/Mac")]
         public static void Mac() => Player(BuildTarget.StandaloneOSX, "Moonwick.app");
+        /// For checking determinism: the Mac app built with IL2CPP, as phones are, into Mac-IL2CPP/. MW_IL2CPP_ARGS passes
+        /// extra arguments to il2cpp (for example --compiler-flags=-ffp-contract=off).
+        public static void MacIl2cpp()
+        {
+            il2cpp = true;
+            try { Player(BuildTarget.StandaloneOSX, "Mac-IL2CPP/Moonwick.app"); }
+            finally { il2cpp = false; PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x); }
+        }
+        static bool il2cpp;
+
         [MenuItem("Moonwick/Build/Windows")]
         public static void Windows() => Player(BuildTarget.StandaloneWindows64, "Windows/Moonwick.exe");
         [MenuItem("Moonwick/Build/Linux")]
@@ -164,7 +174,8 @@ namespace MW.EditorTools
                           "Hidden/Universal Render Pipeline/GaussianDepthOfField");
             var group = BuildPipeline.GetBuildTargetGroup(target);
             if (group == BuildTargetGroup.Standalone)
-                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+                PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, il2cpp ? ScriptingImplementation.IL2CPP : ScriptingImplementation.Mono2x);
+            PlayerSettings.SetAdditionalIl2CppArgs(Environment.GetEnvironmentVariable("MW_IL2CPP_ARGS") ?? "");
             // Joining the scenery into big meshes saves little on a modern card and makes the download far larger.
             typeof(PlayerSettings)
                 .GetMethod("SetBatchingForPlatform", BindingFlags.Static | BindingFlags.NonPublic)
