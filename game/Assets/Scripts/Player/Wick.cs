@@ -4,17 +4,40 @@ using UnityEngine;
 
 namespace MW
 {
+    /// Wick's tuning in one value. It's a struct so a test can copy the whole set, change a number, play, and put the
+    /// original back (A/B), without touching the code that reads it.
+    public struct Feel
+    {
+        public float Run, JumpVel, JumpVelLow, PuffVel, GroundAccel, GroundDecel, AirAccel, IceAccel, IceDecel;
+        public float HeatMax, HeatRefill, FloatFall, Coyote, Buffer, Terminal, StepUp;
+        public float FloatPressGap;   // a fresh press in the air floats this long after the press (the puff goes first)
+        public float FloatHeldDelay;  // a press held on from a ground jump floats only after this much descent
+        public float ClamberTime, LedgeMin, LedgeMax;   // grabbing a ledge above
+        public float MantleTime, LipMin, LipMax;        // hopping up a low lip at our shins
+
+        public static Feel Default => new Feel
+        {
+            Run = 6, JumpVel = 10, JumpVelLow = 10.5f, PuffVel = 7.5f, GroundAccel = 70, GroundDecel = 55, AirAccel = 20, IceAccel = 7, IceDecel = 1.4f,
+            HeatMax = 1.1f, HeatRefill = 1.4f, FloatFall = 3.2f, Coyote = .11f, Buffer = .13f, Terminal = 48, StepUp = .35f,
+            FloatPressGap = .12f, FloatHeldDelay = .15f,
+            ClamberTime = .36f, LedgeMin = .45f, LedgeMax = 1.65f,
+            MantleTime = .18f, LipMin = .2f, LipMax = .45f,
+        };
+        /// The set Wick plays with right now.
+        public static Feel Now = Default;
+    }
+
     /// Wick's movement. A CharacterController with our own physics: run, jump, Ember Puff (one boost in the air), Lantern
     /// Float (hold jump while falling, uses Heat), clambering up ledges, riding moving junk and being shoved by it.
     [DefaultExecutionOrder(0)]
     public class Wick : MonoBehaviour
     {
         public static Wick I;
-        // tuning
-        public const float Run = 6f, JumpVel = 10f, PuffVel = 7.5f, GroundAccel = 70, GroundDecel = 55, AirAccel = 20, IceAccel = 7, IceDecel = 1.4f;
-        public const float HeatMax = 1.1f, FloatFall = 3.2f, Coyote = .11f, Buffer = .13f, Terminal = 48f, StepUp = .35f;
+        // tuning lives in Feel.Now; these two are read all over the game
+        public static float Run => Feel.Now.Run;
+        public static float HeatMax => Feel.Now.HeatMax;
         public float Gravity => zone != null ? zone.gravity : 30f;
-        public float JumpV => Gravity < 25 ? 10.5f : JumpVel;
+        public float JumpV => Gravity < 25 ? Feel.Now.JumpVelLow : Feel.Now.JumpVel;
 
         public CharacterController cc;
         public Vector3 vel;
@@ -31,11 +54,14 @@ namespace MW
         public bool justLanded; public float landSpeed;
         public bool puffedThisJump, floatedThisJump;
         public int jumps;
+        public float descendT;                // how long we've been coming down this airtime
+        public bool heldFromGround;           // jump is still held from the press that left the ground
+        public float ClamberProgress => clambering ? Mathf.Clamp01(clamberT) : 0;
 
         // carried by a moving platform
         Transform carrier; Vector3 carrierLocal; Quaternion carrierRot; Vector3 carrierVel;
         // clamber
-        Vector3 clamberFrom, clamberTo; float clamberT; Transform clamberOn; Vector3 clamberLocal;
+        Vector3 clamberFrom, clamberTo; float clamberT, clamberDur = .36f; Transform clamberOn; Vector3 clamberLocal;
         readonly Collider[] overlap = new Collider[16];
         CapsuleCollider proxy;   // the same shape as the controller, for penetration tests
         readonly RaycastHit[] hits = new RaycastHit[8];
@@ -48,7 +74,7 @@ namespace MW
             I = this;
             cc = gameObject.Get<CharacterController>();
             cc.height = .92f; cc.radius = .27f; cc.center = new Vector3(0, .47f, 0);
-            cc.slopeLimit = 52; cc.stepOffset = StepUp; cc.skinWidth = .025f; cc.minMoveDistance = 0;
+            cc.slopeLimit = 52; cc.stepOffset = Feel.Now.StepUp; cc.skinWidth = .025f; cc.minMoveDistance = 0;
             Mask = ~(1 << 2); // ignore "Ignore Raycast" (triggers, decor)
             var px = new GameObject("Proxy"); px.layer = 2; px.transform.SetParent(transform, false);
             proxy = px.AddComponent<CapsuleCollider>(); proxy.isTrigger = true; proxy.center = cc.center; proxy.height = cc.height; proxy.radius = cc.radius * .96f;
@@ -58,6 +84,7 @@ namespace MW
         {
             cc.enabled = false; transform.position = p; cc.enabled = true;
             vel = Vector3.zero; yaw = face; carrier = null; fallTop = p.y; clambering = false; grounded = false; airTime = 0;
+            buffer = 0; coyote = 0; descendT = 0; heldFromGround = false;   // a press from before the warp doesn't follow us
             Physics.SyncTransforms();
         }
 
@@ -68,6 +95,7 @@ namespace MW
             In.Poll();
             zone = Zones.At(transform.position.y);
             justLanded = false;
+            var f = Feel.Now;
 
             // 1. ride whatever we were standing on last frame
             if (carrier)
@@ -80,6 +108,9 @@ namespace MW
             }
             Depenetrate(dt);
 
+            // read the press before a clamber can return early, so a press mid-clamber chains into a jump at the top
+            if (In.JumpDown) { buffer = f.Buffer; lastJumpPress = Time.time; heldFromGround = false; }
+            if (!In.Jump) heldFromGround = false;
             if (clambering) { Clamber(dt); return; }
 
             // 2. input relative to the camera
@@ -87,13 +118,12 @@ namespace MW
             if (stun <= 0)
             {
                 var cam = CameraRig.I ? CameraRig.I.transform : null;
-                Vector3 f = cam ? cam.forward.Flat().normalized : Vector3.forward, r = cam ? cam.right.Flat().normalized : Vector3.right;
-                if (In.Bot) { f = Vector3.forward; r = Vector3.right; }
-                wish = f * In.Move.y + r * In.Move.x;
+                Vector3 fw = cam ? cam.forward.Flat().normalized : Vector3.forward, r = cam ? cam.right.Flat().normalized : Vector3.right;
+                if (In.Bot) { fw = Vector3.forward; r = Vector3.right; }
+                wish = fw * In.Move.y + r * In.Move.x;
                 if (wish.sqrMagnitude > 1) wish.Normalize();
             }
             stun -= dt;
-            if (In.JumpDown) { buffer = Buffer; lastJumpPress = Time.time; }
             idle = In.Move.sqrMagnitude > .01f || In.Jump || In.Look.sqrMagnitude > .01f ? 0 : idle + dt;
 
             Surface surf = groundPiece ? groundPiece.surface : null;
@@ -103,55 +133,58 @@ namespace MW
             Vector3 h = vel.Flat();
             if (grounded && !sliding)
             {
-                Vector3 target = wish * Run;
-                float acc = slippery ? (wish.sqrMagnitude > .01f ? IceAccel : IceDecel) : (wish.sqrMagnitude > .01f ? GroundAccel : GroundDecel);
+                Vector3 target = wish * f.Run;
+                float acc = slippery ? (wish.sqrMagnitude > .01f ? f.IceAccel : f.IceDecel) : (wish.sqrMagnitude > .01f ? f.GroundAccel : f.GroundDecel);
                 h = Vector3.MoveTowards(h, target, acc * dt);
             }
             else
             {
-                Vector3 target = wish * Run;
+                Vector3 target = wish * f.Run;
                 // air control: you can steer and brake, but you can't speed past a run unless something threw you
                 float hs = h.magnitude;
-                Vector3 add = (target - h); if (add.sqrMagnitude > 0) add = Vector3.ClampMagnitude(add, AirAccel * dt);
-                if (hs > Run * 1.05f && Vector3.Dot(add, h) > 0) add -= h.normalized * Vector3.Dot(add, h.normalized);
+                Vector3 add = (target - h); if (add.sqrMagnitude > 0) add = Vector3.ClampMagnitude(add, f.AirAccel * dt);
+                if (hs > f.Run * 1.05f && Vector3.Dot(add, h) > 0) add -= h.normalized * Vector3.Dot(add, h.normalized);
                 h += wish.sqrMagnitude > .01f ? add : Vector3.zero;
-                if (hs > Run * 1.05f) h = Vector3.MoveTowards(h, h.normalized * Run, 2.5f * dt); // momentum bleeds off slowly
+                if (hs > f.Run * 1.05f) h = Vector3.MoveTowards(h, h.normalized * f.Run, 2.5f * dt); // momentum bleeds off slowly
             }
             if (wish.sqrMagnitude > .02f) yaw = Mathf.MoveTowardsAngle(yaw, Mathf.Atan2(wish.x, wish.z) * Mathf.Rad2Deg, 900 * dt);
 
             // 4. vertical
             float g = Gravity;
-            coyote = grounded ? Coyote : coyote - dt;
+            coyote = grounded ? f.Coyote : coyote - dt;
             buffer -= dt;
             floating = false;
-            if (buffer > 0 && coyote > 0 && stun <= 0)
-            {
-                vel.y = JumpV + Mathf.Max(0, carrierVel.y) * .5f;
-                h += carrierVel.Flat() * .8f;   // keep the platform's momentum
-                grounded = false; coyote = 0; buffer = 0; puffReady = true; puffedThisJump = floatedThisJump = false; carrier = null; jumps++;
-                Jumped?.Invoke();
-            }
+            if (buffer > 0 && coyote > 0 && stun <= 0) DoJump(ref h);
             else if (!grounded && In.JumpDown && puffReady && airTime > .08f && stun <= 0)
             {
-                vel.y = Mathf.Max(vel.y, PuffVel * (g < 25 ? .9f : 1));
-                puffReady = false; buffer = 0; puffedThisJump = true;
-                Puffed?.Invoke();
+                // a press just before touching down meant "jump", not "puff": keep the puff and hold the press for the landing frame
+                if (vel.y < 0 && LandingSoon(g, dt, out float tHit)) buffer = Mathf.Max(f.Buffer, tHit + 3 * dt);
+                else
+                {
+                    vel.y = Mathf.Max(vel.y, f.PuffVel * (g < 25 ? .9f : 1));
+                    puffReady = false; buffer = 0; puffedThisJump = true;
+                    Puffed?.Invoke();
+                }
             }
             if (!grounded)
             {
-                bool wantFloat = In.Jump && vel.y < 0 && heat > 0 && Time.time - lastJumpPress > .12f && stun <= 0;
+                descendT = vel.y < 0 ? descendT + dt : 0;
+                if (Time.time - hotAirAt < .3f) heldFromGround = false;   // holding the lantern up into hot air is deliberate
+                // a jump held on from the ground only floats once we've been coming down a while; a fresh press floats at once
+                bool meant = !heldFromGround || descendT >= f.FloatHeldDelay;
+                bool wantFloat = In.Jump && meant && vel.y < 0 && heat > 0 && Time.time - lastJumpPress > f.FloatPressGap && stun <= 0;
                 if (wantFloat)
                 {
                     floating = true; floatedThisJump = true;
                     heat -= dt;
-                    vel.y = Mathf.Max(vel.y - g * .25f * dt, -FloatFall);
-                    if (vel.y < -FloatFall) vel.y = Ext.Damp(vel.y, -FloatFall, 10, dt);
+                    vel.y = Mathf.Max(vel.y - g * .25f * dt, -f.FloatFall);
+                    if (vel.y < -f.FloatFall) vel.y = Ext.Damp(vel.y, -f.FloatFall, 10, dt);
                 }
                 else vel.y -= g * dt;
-                vel.y = Mathf.Max(vel.y, -Terminal);
+                vel.y = Mathf.Max(vel.y, -f.Terminal);
                 airTime += dt;
             }
-            else heat = Mathf.Min(HeatMax, heat + dt * 1.4f);
+            else { heat = Mathf.Min(f.HeatMax, heat + dt * f.HeatRefill); descendT = 0; }
 
             // updrafts lift, wind pushes
             if (updraft > 0) { vel.y = Mathf.Min(vel.y + updraft * dt, 9.5f); if (vel.y > 0) fallTop = Mathf.Max(fallTop, transform.position.y); }
@@ -166,10 +199,13 @@ namespace MW
             if (grounded && vel.y <= 0) vel.y = -2f; // stick to the ground and down gentle slopes
 
             // 5. move
-            float yBefore = transform.position.y;
+            Vector3 before = transform.position;
             var flags = cc.Move(vel * dt);
             if ((flags & CollisionFlags.Above) != 0 && vel.y > 0) vel.y = 0;
             if (!grounded) fallTop = Mathf.Max(fallTop, transform.position.y);
+            // walked into something and got less than half the way: a low lip may want a hop up
+            Vector3 meantMove = (vel * dt).Flat();
+            bool blocked = (flags & CollisionFlags.Sides) != 0 && (transform.position - before).Flat().sqrMagnitude < meantMove.sqrMagnitude * .25f;
 
             // 6. what are we standing on?
             bool was = grounded;
@@ -178,9 +214,13 @@ namespace MW
             if (!grounded)
             {
                 if (was) { carrier = null; if (vel.y <= 0) vel.y = 0; }
-                TryClamber(wish);
+                TryClamber(wish, blocked);
             }
-            else groundTime += dt;
+            else
+            {
+                groundTime += dt;
+                if (blocked) TryClamber(wish, true);
+            }
 
             // carried next frame by what we're on (movers only)
             if (grounded && ground && groundPiece && groundPiece.moving)
@@ -192,8 +232,49 @@ namespace MW
             else if (carrier) { carrier = null; }
 
             if (grounded && groundPiece) groundPiece.Stand(this, dt);
-            lanternRadius = Mathf.Lerp(2.4f, 5.2f, heat / HeatMax) * (floating ? .85f : 1);
+            lanternRadius = Mathf.Lerp(2.4f, 5.2f, heat / f.HeatMax) * (floating ? .85f : 1);
             if (transform.position.y < Zones.SeaY - 3) Game.I.Sea();
+        }
+
+        /// Leave the ground (or the top of a clamber): keep the platform's momentum and get the puff back.
+        void DoJump(ref Vector3 h)
+        {
+            vel.y = JumpV + Mathf.Max(0, carrierVel.y) * .5f;
+            h += carrierVel.Flat() * .8f;   // keep the platform's momentum
+            grounded = false; coyote = 0; buffer = 0; puffReady = true; puffedThisJump = floatedThisJump = false; carrier = null; jumps++;
+            heldFromGround = In.Jump; descendT = 0;
+            Jumped?.Invoke();
+        }
+
+        /// Will we touch down on something we can stand on within the jump buffer? Checked under our feet, and again
+        /// where our drift will have carried us by then, so a press over an edge we're sailing past still puffs.
+        bool LandingSoon(float g, float dt, out float tHit)
+        {
+            tHit = 0;
+            // how far we'll fall in a buffer's time, gravity included, plus the frame's move and the margin Probe grounds us at
+            float v = -vel.y, T = Feel.Now.Buffer;
+            float reach = Mathf.Max(.3f, v * (T + dt) + .5f * g * T * T + .15f);
+            if (!StandableBelow(transform.position, reach, out float d)) return false;
+            tHit = (-v + Mathf.Sqrt(v * v + 2 * g * d)) / g;
+            return StandableBelow(transform.position + vel.Flat() * tHit, reach + .2f, out _);
+        }
+
+        bool StandableBelow(Vector3 feet, float reach, out float dist)
+        {
+            dist = 0;
+            int n = Physics.SphereCastNonAlloc(feet + Vector3.up * .25f, .25f, Vector3.down, hits, reach, Mask, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue; RaycastHit bh = default;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = hits[i];
+                if (hit.collider == cc || hit.collider == proxy || hit.distance <= 0 && hit.point == Vector3.zero) continue;
+                if (hit.normal.y < .05f) continue;
+                if (hit.distance < best) { best = hit.distance; bh = hit; }
+            }
+            if (best == float.MaxValue) return false;
+            dist = best;
+            // the sphere meets edges at a slant: check the surface itself
+            return bh.normal.y > .7f || Physics.Raycast(bh.point + Vector3.up * .1f, Vector3.down, out var r, .3f, Mask, QueryTriggerInteraction.Ignore) && r.normal.y > .7f;
         }
 
         void Probe()
@@ -261,32 +342,57 @@ namespace MW
             }
         }
 
-        void TryClamber(Vector3 wish)
+        /// In the air, grab a ledge above our reach and pull up. In the air or walking, hop up a low lip at our shins
+        /// that's too tall to step (on the ground only when it actually stopped us).
+        void TryClamber(Vector3 wish, bool blocked)
         {
-            if (vel.y > 5 || stun > 0 || airTime < .05f) return;
+            if (vel.y > 5 || stun > 0) return;
+            if (grounded ? !blocked : airTime < .05f) return;
             Vector3 fwd = wish.sqrMagnitude > .1f ? wish.normalized : Vector3.zero;
             if (fwd == Vector3.zero) return;
-            Vector3 chest = transform.position + Vector3.up * .55f;
-            if (!Physics.SphereCast(chest, .12f, fwd, out var wall, cc.radius + .35f, Mask, QueryTriggerInteraction.Ignore)) return;
-            if (wall.normal.y > .5f || Vector3.Dot(wall.normal, fwd) > -.4f) return;
-            // look for a ledge top just above our reach
-            Vector3 over = wall.point - wall.normal * .35f; over.y = transform.position.y + 1.75f;
-            if (!Physics.SphereCast(over, .1f, Vector3.down, out var top, 1.6f, Mask, QueryTriggerInteraction.Ignore)) return;
-            if (top.normal.y < .7f) return;
+            var f = Feel.Now;
+            if (!grounded && Ledge(fwd, .55f, .12f, cc.radius + .35f, 1.75f, f.LedgeMin, f.LedgeMax, out var wall, out var top)) StartClamber(wall, top, f.ClamberTime);
+            // in the air a lip only counts when we're really moving into it, not just steering back towards one we fell past
+            else if ((grounded || Vector3.Dot(vel.Flat(), fwd) > .5f) && Ledge(fwd, .1f, .08f, cc.radius + .15f, .6f, f.LipMin, f.LipMax, out wall, out top))
+            {
+                // still rising fast enough to clear it on our own: don't interrupt the jump
+                float rise = top.point.y - transform.position.y;
+                if (!grounded && vel.y > 0 && vel.y * vel.y / (2 * Gravity) > rise + .05f) return;
+                StartClamber(wall, top, f.MantleTime);
+            }
+        }
+
+        /// A wall ahead at height `at`, with a flat top between min and max above our feet and room to stand on it.
+        bool Ledge(Vector3 fwd, float at, float r, float reach, float above, float min, float max, out RaycastHit wall, out RaycastHit top)
+        {
+            top = default;
+            if (!Physics.SphereCast(transform.position + Vector3.up * at, r, fwd, out wall, reach, Mask, QueryTriggerInteraction.Ignore)) return false;
+            if (wall.normal.y > .5f || Vector3.Dot(wall.normal, fwd) > -.4f) return false;
+            // look for the top just above the wall
+            Vector3 over = wall.point - wall.normal * .35f; over.y = transform.position.y + above;
+            if (!Physics.SphereCast(over, .1f, Vector3.down, out top, above - .15f, Mask, QueryTriggerInteraction.Ignore)) return false;
+            if (top.normal.y < .7f) return false;
             float rise = top.point.y - transform.position.y;
-            if (rise < .45f || rise > 1.65f) return;
+            if (rise < min || rise > max) return false;
             Vector3 dest = top.point + Vector3.up * .02f;
             // room to stand up there?
-            if (Physics.CheckCapsule(dest + Vector3.up * (cc.radius + .08f), dest + Vector3.up * (cc.height - cc.radius), cc.radius * .9f, Mask, QueryTriggerInteraction.Ignore)) return;
-            clambering = true; clamberT = 0; clamberFrom = transform.position; clamberTo = dest; clamberOn = top.collider.transform;
+            return !Physics.CheckCapsule(dest + Vector3.up * (cc.radius + .08f), dest + Vector3.up * (cc.height - cc.radius), cc.radius * .9f, Mask, QueryTriggerInteraction.Ignore);
+        }
+
+        void StartClamber(RaycastHit wall, RaycastHit top, float dur)
+        {
+            Vector3 dest = top.point + Vector3.up * .02f;
+            clambering = true; clamberT = 0; clamberDur = dur; clamberFrom = transform.position; clamberTo = dest; clamberOn = top.collider.transform;
             clamberLocal = clamberOn.InverseTransformPoint(dest); vel = Vector3.zero; carrier = null;
+            grounded = false;   // so nothing re-attaches us to the piece we're leaving for the length of the clamber
             yaw = Mathf.Atan2(-wall.normal.x, -wall.normal.z) * Mathf.Rad2Deg;
             Game.I.Clambered();
         }
 
         void Clamber(float dt)
         {
-            clamberT += dt / .36f;
+            clamberT += dt / clamberDur;
+            if (clamberT < 1) buffer -= dt;   // a press needs to last until the top, not past it
             Vector3 to = clamberOn ? clamberOn.TransformPoint(clamberLocal) : clamberTo;
             float t = Mathf.Clamp01(clamberT);
             // up first, then over
@@ -295,8 +401,10 @@ namespace MW
             cc.enabled = false; transform.position = p; cc.enabled = true;
             if (clamberT >= 1)
             {
-                clambering = false; vel = Vector3.zero; fallTop = transform.position.y; airTime = 0; puffReady = true;
+                clambering = false; vel = Vector3.zero; carrierVel = Vector3.zero; fallTop = transform.position.y; airTime = 0; puffReady = true;
                 Probe(); if (grounded && groundPiece) groundPiece.Land(this, 0);
+                // pressed during the clamber: jump straight off the top
+                if (buffer > 0 && stun <= 0) { Vector3 h = Vector3.zero; DoJump(ref h); vel.x = h.x; vel.z = h.z; }
             }
         }
 

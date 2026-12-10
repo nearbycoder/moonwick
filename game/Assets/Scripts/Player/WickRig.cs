@@ -12,6 +12,14 @@ namespace MW
         readonly Dictionary<string, Transform> P = new Dictionary<string, Transform>();
         Light lamp; Renderer halo; Transform flame; float phase, lastStepSign, squash, puffT = 9, landT = 9, yawVis, lean, fallFlail, blink;
         Sfx.Loop floatHiss, fallWind, slide;
+        // landing marker: a soft spot of lantern light where Wick will come down. With the sun a few degrees above the
+        // horizon his real shadow lands metres to the side, so without this you judge depth by perspective alone.
+        public static bool Marker = true;   // stands in for Settings.marker until its menu row arrives (iteration 18)
+        public static int AirFrames, AirHits;          // airborne frames (in airtimes that ended on something) and how many had a marker
+        public static int AllAirFrames, AllAirHits;    // the same over every airtime, falls into the sea included
+        MeshRenderer markR, ringR; Mesh markMesh, ringMesh; readonly Color[] markCols = new Color[4], ringCols = new Color[4];
+        float markA, ringA, markSize = .55f; int pendF, pendH; Vector3 lastPos, markAt, markN = Vector3.up;
+        static Texture2D ringTex;
         static readonly string[] Parts = { "Body", "Head", "Flame", "Key", "ArmL_U", "ArmL_L", "HandL", "ArmR_U", "ArmR_L", "HandR", "LegL_U", "LegL_L", "FootL", "LegR_U", "LegR_L", "FootR" };
         static readonly Dictionary<string, string> Parent = new Dictionary<string, string>
         {
@@ -60,6 +68,10 @@ namespace MW
             var hg = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(hg.GetComponent<Collider>()); hg.name = "Halo";
             hg.transform.SetParent(lamp.transform, false); hg.transform.localScale = Vector3.one * .42f;
             halo = hg.GetComponent<Renderer>(); halo.sharedMaterial = new Material(Shader.Find("MW/Glow")) { color = new Color(1.1f, .55f, .2f) }; halo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            markR = Quad("LandingMarker", Fx.Add.GetTexture("_Tex"), out markMesh);
+            ringR = Quad("LandingRing", RingTex(), out ringMesh);
+            lastPos = transform.position;
 
             floatHiss = new Sfx.Loop("float_loop"); fallWind = new Sfx.Loop("fall_loop"); slide = new Sfx.Loop("slide_loop");
             w.Jumped += () => { Sfx.Play("jump", transform.position, .7f); squash = -.12f; };
@@ -213,7 +225,90 @@ namespace MW
             floatHiss.Set(w.floating ? .55f : 0, .9f + heat * .2f, 14);
             fallWind.Set(Mathf.Clamp01((-w.vel.y - 12) / 30f) * .8f, .8f + Mathf.Clamp01(-w.vel.y / 50f) * .4f, 4);
             slide.Set(w.sliding || (w.grounded && w.groundPiece && w.groundPiece.surface.slippery && w.vel.Flat().magnitude > 2 && In.Move.sqrMagnitude < .1f) ? .4f : 0, 1, 10);
+            UpdateMarker(dt);
         }
+
+        /// A flat additive quad lying in its own XZ plane; its colour lives in the vertex colours (the MW/Particle shader
+        /// has no colour property), so fading it is four colours a frame.
+        MeshRenderer Quad(string n, Texture tex, out Mesh mesh)
+        {
+            var g = new GameObject(n); g.layer = 2; g.transform.SetParent(transform, false);
+            mesh = new Mesh { name = n };
+            mesh.vertices = new[] { new Vector3(-.5f, 0, -.5f), new Vector3(-.5f, 0, .5f), new Vector3(.5f, 0, .5f), new Vector3(.5f, 0, -.5f) };
+            mesh.uv = new[] { new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0) };
+            mesh.colors = new Color[4];
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateBounds();
+            g.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = g.AddComponent<MeshRenderer>();
+            var m = new Material(Shader.Find("MW/Particle")) { name = n };
+            m.SetTexture("_Tex", tex); m.SetFloat("_Add", 1); m.SetFloat("_Boost", 1.6f); m.SetFloat("_Cull", 0);
+            r.sharedMaterial = m; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            r.enabled = false;
+            return r;
+        }
+
+        /// A thin soft ring, for the float marker.
+        static Texture2D RingTex()
+        {
+            if (ringTex) return ringTex;
+            const int n = 64; ringTex = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + .5f, y + .5f), new Vector2(n / 2f, n / 2f)) / (n / 2f);
+                float a = Mathf.Clamp01(1 - Mathf.Abs(d - .86f) / .08f); a = a * a * (3 - 2 * a);
+                px[y * n + x] = new Color(1, 1, 1, a);
+            }
+            ringTex.SetPixels(px); ringTex.Apply(); return ringTex;
+        }
+
+        /// Where Wick will land: a spot of lantern light that widens and fades the higher he is, a faint contact glow
+        /// when he's standing, and a ring round it while he floats. Hidden over the sea and when nothing is below.
+        void UpdateMarker(float dt)
+        {
+            Vector3 p = transform.position;
+            if ((p - lastPos).sqrMagnitude > 25) pendF = pendH = 0;   // warped: that airtime didn't end anywhere
+            lastPos = p;
+            bool air = !w.grounded && !w.clambering;
+            bool hit = false; Vector3 at = p, n = Vector3.up;
+            // from half a metre up, so the sphere doesn't start inside a steep slope he's standing on (it would miss it)
+            if (Marker && Physics.SphereCast(p + Vector3.up * .5f, .2f, Vector3.down, out var m, 80, Wick.Mask, QueryTriggerInteraction.Ignore))
+            {
+                at = m.point; n = m.normal;
+                // a sphere meets edges at a slant: use the real surface under his feet when there is one
+                if (Physics.Raycast(new Vector3(p.x, m.point.y + .3f, p.z), Vector3.down, out var r, .6f, Wick.Mask, QueryTriggerInteraction.Ignore) && r.normal.y > .3f) { at = r.point; n = r.normal; }
+                if (n.y < .5f) n = Vector3.up;
+                hit = at.y > Zones.SeaY + 1;
+            }
+            // how often the marker had something to show, for the bot report
+            if (Marker && !w.frozen)
+            {
+                if (air) { pendF++; AllAirFrames++; if (hit) { pendH++; AllAirHits++; } }
+                else { AirFrames += pendF; AirHits += pendH; pendF = pendH = 0; }
+            }
+            float k = Mathf.Clamp01((p.y - at.y) / 20f);
+            if (hit) { markAt = at; markN = n; markSize = air ? Mathf.Lerp(.55f, .9f, k) : .55f; }   // with nothing below, fade out where it was
+            markA = Ext.Damp(markA, !hit ? 0 : air ? Mathf.Lerp(.55f, .2f, k) : .35f, 25, dt);
+            ringA = Ext.Damp(ringA, hit && w.floating ? .45f : 0, 12, dt);
+            Color lc = lamp ? lamp.color : new Color(1, .62f, .3f);
+            Place(markR, markMesh, markCols, markA, lc, markAt + markN * .02f, markN, markSize);
+            Place(ringR, ringMesh, ringCols, ringA, lc, markAt + markN * .025f, markN, markSize * 1.5f);
+        }
+
+        static void Place(MeshRenderer r, Mesh mesh, Color[] cols, float a, Color c, Vector3 at, Vector3 n, float size)
+        {
+            r.enabled = a > .005f;
+            if (!r.enabled) return;
+            var t = r.transform;
+            t.SetPositionAndRotation(at, Quaternion.FromToRotation(Vector3.up, n)); t.localScale = new Vector3(size, 1, size);
+            c.a = a; for (int i = 0; i < 4; i++) cols[i] = c;
+            mesh.colors = cols;
+        }
+
+        /// For render-cost tests: show or hide the marker this frame without waiting for LateUpdate.
+        public void ShowMarker(bool on) { if (markR) { markR.enabled = on; ringR.enabled = on; } }
 
         void Step()
         {
