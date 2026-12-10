@@ -243,12 +243,12 @@ def build_head():
     # burner inside: brass cup with a dark wick
     parts.append(lathe('burner', [(.0, G0), (.030, G0), (.032, G0+.007), (.026, G0+.014), (.022, FLAME_Z), (.0, FLAME_Z)], 'Brass', n=24, angle=40))
     parts.append(cyl('wickstub', .006, .012, 'Iron', loc=(0, 0, FLAME_Z+.004), n=10, bv=0))
-    # soot-painted eyes on the front pane (the flame glows behind them)
+    # soot-painted eyes on the front pane (the flame glows behind them); their own objects (EyeL, EyeR) so the game can blink them
+    eyes = {}
     for sx in (-1, 1):
         e = sphere('eye', 1, 'Wick_Soot', loc=(sx*.039, -A-.0035, .792), scale=(.0165, .0035, .0235), rot=(0, sx*-8, 0), u=16, v=8)
-        parts.append(e)
         h = sphere('glint', 1, 'Eye_White', loc=(sx*.039 + .0058, -A-.0068, .801), scale=(.0048, .0012, .0058), u=8, v=5)
-        parts.append(h)
+        eyes['EyeL' if sx > 0 else 'EyeR'] = (join([e, h], 'EyeL' if sx > 0 else 'EyeR'), Vector((sx*.039, -A-.0035, .792)))
     # little rivets on the base plate
     riv = []
     for sx in (-1, 1):
@@ -257,7 +257,7 @@ def build_head():
             riv.append((Vector((x, sx*(A+.020), G0-.009)), Vector((0, sx, 0)), .0035))
             riv.append((Vector((sx*(A+.020), x, G0-.009)), Vector((sx, 0, 0)), .0035))
     parts.append(domes('hriv', riv, 'BrassDark', n=6))
-    return join(parts, 'Head')
+    return join(parts, 'Head'), eyes
 
 def build_flame():
     H = .142
@@ -331,7 +331,7 @@ def leg_parts():
     return join(U, 'LegL_U'), join(Lo, 'LegL_L'), join(F, 'FootL')
 
 def build_wick():
-    body = build_body(); head = build_head(); flame = build_flame(); key, kpivot = build_key()
+    body = build_body(); head, eyes = build_head(); flame = build_flame(); key, kpivot = build_key()
     aU, aL, hL, j_sh, j_el, j_wr = arm_parts()
     lU, lL, fL = leg_parts()
     joints = {'Body': Vector((0, 0, HIP_Z)), 'Head': Vector((0, 0, NECK_Z)), 'Flame': Vector((0, 0, FLAME_Z)), 'Key': kpivot,
@@ -339,12 +339,13 @@ def build_wick():
               'LegL_U': Vector((HIP_X, 0, HIP_Z)), 'LegL_L': Vector((HIP_X, 0, KNEE_Z)), 'FootL': Vector((HIP_X, 0, ANKLE_Z))}
     left = {'ArmL_U': aU, 'ArmL_L': aL, 'HandL': hL, 'LegL_U': lU, 'LegL_L': lL, 'FootL': fL}
     objs = {'Body': body, 'Head': head, 'Flame': flame, 'Key': key, **left}
+    for n, (o, c) in eyes.items(): objs[n] = o; joints[n] = c
     for n, o in left.items():
         rn = n.replace('L_', 'R_').replace('HandL', 'HandR').replace('FootL', 'FootR')
         objs[rn] = mirror_copy(o, 0, rn); objs[rn].data.name = rn
         j = joints[n]; joints[rn] = Vector((-j.x, j.y, j.z))
     for n, o in objs.items(): set_origin(o, joints[n])
-    order = ['Body', 'Head', 'Flame', 'Key', 'ArmL_U', 'ArmL_L', 'HandL', 'ArmR_U', 'ArmR_L', 'HandR', 'LegL_U', 'LegL_L', 'FootL', 'LegR_U', 'LegR_L', 'FootR']
+    order = ['Body', 'Head', 'Flame', 'Key', 'ArmL_U', 'ArmL_L', 'HandL', 'ArmR_U', 'ArmR_L', 'HandR', 'LegL_U', 'LegL_L', 'FootL', 'LegR_U', 'LegR_L', 'FootR', 'EyeL', 'EyeR']
     allo = [objs[n] for n in order]
     finish(allo)
     bake_ao(allo, dist=.12, rays=40)

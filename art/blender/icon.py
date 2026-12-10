@@ -18,10 +18,10 @@ ROOT = S.ROOT
 OUT = os.path.join(ROOT, 'build', 'icon'); os.makedirs(OUT, exist_ok=True)
 
 S.reset()
-body = S.build_body(); head = S.build_head(); flame = S.build_flame()
+body = S.build_body(); head, eyes = S.build_head(); flame = S.build_flame()
 aU, aL, hL, *_ = S.arm_parts()
 arms = [aU, S.mirror_copy(aU, 0, 'ArmR_U')]
-objs = [body, head, flame] + arms
+objs = [body, head, flame] + arms + [o for o, _ in eyes.values()]
 S.finish(objs); S.bake_ao(objs, dist=.12, rays=40)
 
 # Glass that transmits, so the flame reads through it, and a hot flame
