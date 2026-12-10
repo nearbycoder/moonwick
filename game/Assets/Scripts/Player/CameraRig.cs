@@ -18,6 +18,7 @@ namespace MW
         Vector3 focus; float shake, fovKick, pull; public bool cinematic; public Vector3 cinePos, cineLook;
         public float baseFov = 62;
         float clock, tightT, prePitch, landedAt = -1; bool framing, fallHeld, resnap;
+        public static bool ShakeOn = true, FallZoomOn = true;   // comfort settings
 
         void Awake()
         {
@@ -36,7 +37,7 @@ namespace MW
             yaw = faceYaw; pitch = 14; tilt = 0; tightT = 0; framing = fallHeld = false; var w = Wick.I; if (!w) return;
             focus = w.transform.position + Vector3.up * .9f; Place(1, true);
         }
-        public void Shake(float k) => shake = Mathf.Max(shake, k);
+        public void Shake(float k) { if (ShakeOn) shake = Mathf.Max(shake, k); }
 
         /// Frames the next hop: turns toward the next stop on the path and tilts to take in the climb (or the drop) to it.
         public void Recenter()
@@ -87,7 +88,7 @@ namespace MW
             focus = f;
             float fall = Mathf.Clamp01((-w.vel.y - 14) / 25f);
             fovKick = Ext.Damp(fovKick, fall * 12, 3, dt);
-            cam.fieldOfView = baseFov + fovKick;
+            cam.fieldOfView = baseFov + (FallZoomOn ? fovKick : 0);
             Place(dt, resnap); resnap = false;
         }
 

@@ -9,7 +9,14 @@ namespace MW
     public class Settings
     {
         public float music = .7f, sfx = .9f, voice = 1f, sensitivity = 1f;
-        public int invertY = 0, quality = -1, subtitles = 1, rumble = 1, keeper = 1, showTimer = 0;
+        public int invertY = 0, quality = -1, subtitles = 1, rumble = 1, keeper = 1, showTimer = 0;   // showTimer: 0 off, 1 climb, 2 climb + splits
+        // iteration 18: settings in tabs
+        public int subSize = 0;                                       // subtitles 100 / 125 / 150%
+        public int toggleFloat = 0, marker = 1;                       // accessibility: float latches after a puff; the landing marker
+        public int windowMode = -1, resW = 0, resH = 0, frameCap = 0;  // desktop display; -1 / 0 = leave as the player started
+        public float fov = 62; public int shake = 1, fallZoom = 1;
+        public int speed = 0, heat = 0, freeRecall = 0, nextStop = 0;  // assists: game speed 100/90/80/70%, heat x1/1.5/2
+        public int autoQuality = 0;                                   // 1 once the first-run frame check has been done
     }
 
     [Serializable]
@@ -33,6 +40,8 @@ namespace MW
         public int zonesSeen;               // bit per zone
         public List<string> said = new List<string>();   // one-off Keeper lines already spoken
         public double finishTime;
+        public bool assisted;               // an assist was on at some point this climb
+        public double[] splits = new double[Splits.Count];   // time at the first entry to zones 2-12, then the finish (0 = not yet)
         public Settings settings = new Settings();
     }
 
@@ -40,9 +49,10 @@ namespace MW
     [Serializable]
     public class Records
     {
-        public double bestTime, bestAssisted;                // 0 until there's a finish
-        public double[] bestSplits = new double[13], goldSplits = new double[13];
-        public int completions, falls; public float fallen, biggest;
+        public double bestTime, bestAssisted;                // 0 until there's a finish; assisted climbs are kept apart
+        // cumulative times of the best climb, and the fastest each zone has ever been climbed (see Splits)
+        public double[] bestSplits = new double[Splits.Count], goldSplits = new double[Splits.Count];
+        public int completions, assistedCompletions, falls; public float fallen, biggest;
     }
 
     /// The climb is saved where you are, on the ground or in the air, every few seconds and when you quit. Writes are
@@ -77,8 +87,8 @@ namespace MW
             string from = From;
             Records = Read<Records>(RecordsPath, r => true, ref unused) ?? new Records();
             From = from;
-            if (Records.bestSplits == null || Records.bestSplits.Length != 13) Array.Resize(ref Records.bestSplits, 13);
-            if (Records.goldSplits == null || Records.goldSplits.Length != 13) Array.Resize(ref Records.goldSplits, 13);
+            if (Records.bestSplits == null || Records.bestSplits.Length != Splits.Count) Array.Resize(ref Records.bestSplits, Splits.Count);
+            if (Records.goldSplits == null || Records.goldSplits.Length != Splits.Count) Array.Resize(ref Records.goldSplits, Splits.Count);
         }
 
         /// Tries the file, then its backup, then a temp file a crash left behind. The first one that parses and passes
@@ -120,6 +130,7 @@ namespace MW
             d.version = Version;
             d.settings ??= new Settings();
             d.said ??= new List<string>(); d.emberTaken ??= new List<int>();
+            if (d.splits == null || d.splits.Length != Splits.Count) Array.Resize(ref d.splits, Splits.Count);   // saves from before splits
         }
 
         public static void Write()

@@ -35,7 +35,8 @@ namespace MW
         public static Wick I;
         // tuning lives in Feel.Now; these two are read all over the game
         public static float Run => Feel.Now.Run;
-        public static float HeatMax => Feel.Now.HeatMax;
+        public static float HeatMul = 1;                      // the lantern heat assist
+        public static float HeatMax => Feel.Now.HeatMax * HeatMul;
         public float Gravity => zone != null ? zone.gravity : 30f;
         public float JumpV => Gravity < 25 ? Feel.Now.JumpVelLow : Feel.Now.JumpVel;
 
@@ -184,7 +185,7 @@ namespace MW
                 vel.y = Mathf.Max(vel.y, -f.Terminal);
                 airTime += dt;
             }
-            else { heat = Mathf.Min(f.HeatMax, heat + dt * f.HeatRefill); descendT = 0; }
+            else { heat = Mathf.Min(HeatMax, heat + dt * f.HeatRefill); descendT = 0; }
 
             // updrafts lift, wind pushes
             if (updraft > 0) { vel.y = Mathf.Min(vel.y + updraft * dt, 9.5f); if (vel.y > 0) fallTop = Mathf.Max(fallTop, transform.position.y); }
@@ -232,7 +233,7 @@ namespace MW
             else if (carrier) { carrier = null; }
 
             if (grounded && groundPiece) groundPiece.Stand(this, dt);
-            lanternRadius = Mathf.Lerp(2.4f, 5.2f, heat / f.HeatMax) * (floating ? .85f : 1);
+            lanternRadius = Mathf.Lerp(2.4f, 5.2f, heat / HeatMax) * (floating ? .85f : 1);
             if (transform.position.y < Zones.SeaY - 3) Game.I.Sea();
         }
 

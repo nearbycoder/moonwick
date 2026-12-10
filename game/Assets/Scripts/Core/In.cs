@@ -10,7 +10,7 @@ namespace MW
     public static class In
     {
         public static Vector2 Move, Look;          // move: -1..1, look: degrees this frame
-        public static bool Jump, JumpDown, Pause, Recenter, Confirm, Back;
+        public static bool Jump, JumpDown, Pause, Recenter, Confirm, Back, TabPrev, TabNext;
         public static float Zoom;
         public static bool Bot;
         public static Device Last = Device.Keyboard;
@@ -18,14 +18,18 @@ namespace MW
         // written by the touch overlay
         public static Vector2 TouchMove, TouchLook; public static bool TouchJump, TouchJumpDown, TouchPause;
         static int frame = -1;
+        // toggle float (an accessibility setting): after a puff the jump stays held until you land or press again
+        public static bool ToggleFloat; static bool latched, swallow;
+        public static void OnPuff() { if (ToggleFloat) latched = true; }
+        public static void ClearLatch() { latched = false; }
 
         public static void Poll()
         {
             if (frame == Time.frameCount) return;
             frame = Time.frameCount;
-            if (Bot) { Look = Vector2.zero; Pause = Recenter = Confirm = Back = false; return; }
+            if (Bot) { Look = Vector2.zero; Pause = Recenter = Confirm = Back = TabPrev = TabNext = false; return; }
             Vector2 move = Vector2.zero, look = Vector2.zero; bool jump = false, jumpDown = false, pause = false; float zoom = 0;
-            bool recenter = false, confirm = false, back = false;
+            bool recenter = false, confirm = false, back = false, tabPrev = false, tabNext = false;
 
             var k = Keyboard.current;
             if (k != null)
@@ -38,6 +42,7 @@ namespace MW
                 pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
                 confirm |= k.enterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame;
                 back |= k.escapeKey.wasPressedThisFrame || k.backspaceKey.wasPressedThisFrame;
+                tabPrev |= k.qKey.wasPressedThisFrame; tabNext |= k.eKey.wasPressedThisFrame;
                 if (k.anyKey.wasPressedThisFrame) Last = Device.Keyboard;
             }
             var m = Mouse.current;
@@ -61,16 +66,24 @@ namespace MW
                 recenter |= p.rightStickButton.wasPressedThisFrame;
                 confirm |= p.buttonSouth.wasPressedThisFrame;
                 back |= p.buttonEast.wasPressedThisFrame;
+                tabPrev |= p.leftShoulder.wasPressedThisFrame; tabNext |= p.rightShoulder.wasPressedThisFrame;
                 zoom += (p.rightShoulder.isPressed ? 1 : 0) * Time.unscaledDeltaTime * 2 - (p.leftShoulder.isPressed ? 1 : 0) * Time.unscaledDeltaTime * 2;
                 if (ls.sqrMagnitude > .1f || rs.sqrMagnitude > .1f || p.buttonSouth.wasPressedThisFrame || p.startButton.wasPressedThisFrame) Last = Device.Pad;
             }
             if (TouchMove.sqrMagnitude > 0 || TouchJump || TouchLook.sqrMagnitude > 0) Last = Device.Touch;
             move += TouchMove; look += TouchLook; jump |= TouchJump; jumpDown |= TouchJumpDown; pause |= TouchPause;
             TouchLook = Vector2.zero; TouchJumpDown = false; TouchPause = false;
+            if (ToggleFloat)
+            {
+                if (latched && jumpDown) { latched = false; swallow = true; }   // the next press lets go
+                if (swallow) { if (!jump) swallow = false; jump = jumpDown = false; }
+                else if (latched) jump = true;
+            }
+            else latched = swallow = false;
 
             Move = Vector2.ClampMagnitude(move, 1);
             look.x *= Sensitivity; look.y *= Sensitivity * InvertY;
-            Look = look; Jump = jump; JumpDown = jumpDown; Pause = pause; Zoom = zoom; Recenter = recenter; Confirm = confirm; Back = back;
+            Look = look; Jump = jump; JumpDown = jumpDown; Pause = pause; Zoom = zoom; Recenter = recenter; Confirm = confirm; Back = back; TabPrev = tabPrev; TabNext = tabNext;
         }
 
         static Vector2 Dead(Vector2 v, float d)

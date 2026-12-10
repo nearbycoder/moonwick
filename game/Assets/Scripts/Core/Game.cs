@@ -33,7 +33,7 @@ namespace MW
             I = this;
             Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
             Save.Load();
-            testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour");
+            testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour") || Args.Has("-mw-pages");
             if (testing && !Args.Has("-mw-keep")) Save.Data = new SaveData { settings = Save.Data.settings };
         }
 
@@ -60,6 +60,8 @@ namespace MW
 
             var wg = new GameObject("Wick"); wick = wg.AddComponent<Wick>(); wg.AddComponent<WickRig>();
             wick.Landed += OnLanded;
+            wick.Landed += (_, __) => In.ClearLatch(); wick.Puffed += In.OnPuff;
+            new GameObject("Next stop").AddComponent<NextStop>().transform.SetParent(transform);
             Spawn();
             ui.Loading(false);
 
@@ -67,6 +69,7 @@ namespace MW
             if (Args.Has("-mw-shots")) { gameObject.AddComponent<Shots>(); state = State.Play; yield break; }
             if (Args.Has("-mw-play")) { Begin(false); yield break; }
             ToTitle();
+            if (Args.Has("-mw-pages")) Pages.Run(null, Args.Get("-mw-sizes", null));
         }
 
         /// Steps a build by hand so an exception in it is caught: the player gets a page that says so, with the log's path
@@ -235,6 +238,7 @@ namespace MW
             Save.Data.started = true;
             course.beacons[0].SetLit(true, false); if (Save.Data.beacon < 0) Save.Data.beacon = 0;
             state = State.Play; wick.frozen = false; rig.cinematic = false; rig.Snap(wick.yaw);
+            Time.timeScale = Assist.Speed;
             ui.Hud();
             Lock(true);
             zoneIndex = -1; UpdateZone(false);
@@ -262,13 +266,15 @@ namespace MW
 
         void Update()
         {
-            if (state == State.Title) TitleCamera();
+            if (state == State.Title) { TitleCamera(); AutoQuality(); }
             if (state != State.Play && state != State.Paused) return;
             In.Poll();
             if (In.Pause && !In.Bot) { if (state == State.Play) Pause(true); else if (ui.CanUnpause) Pause(false); }
             if (state != State.Play) return;
             float dt = Time.deltaTime;
-            Save.Data.time += dt;
+            // the clock is real time, so a slowed-down climb isn't a faster one
+            Save.Data.time += Time.timeScale > 0 ? dt / Time.timeScale : 0;
+            if (!Save.Data.assisted && Assist.Any(Save.Data.settings)) Save.Data.assisted = true;
             if (!Application.isMobilePlatform && Cursor.lockState != CursorLockMode.Locked && UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame) Lock(true);
             UpdateZone(false);
             TrackNode();
@@ -300,7 +306,7 @@ namespace MW
         public void Pause(bool on)
         {
             state = on ? State.Paused : State.Play;
-            Time.timeScale = on ? 0 : 1;
+            Time.timeScale = on ? 0 : Assist.Speed;
             AudioListener.pause = false;
             // a save written from the pause menu (a settings change) carries where you are now
             if (on) { CaptureStand(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
@@ -319,6 +325,8 @@ namespace MW
             if (silent) return;
             bool first = (Save.Data.zonesSeen & (1 << z.index)) == 0;
             Save.Data.zonesSeen |= 1 << z.index;
+            // a split is the first time you reach a zone on this climb
+            if (z.index > 0 && z.index < Splits.Count - 1 && Save.Data.splits[z.index] <= 0 && state == State.Play) { Save.Data.splits[z.index] = Save.Data.time; ui.Split(z.index); }
             if (first && state == State.Play)
             {
                 ui.ZoneCard(z);
@@ -417,12 +425,13 @@ namespace MW
         /// Spend an ember to go back to the highest lit beacon. Not while a warp is under way, so one press spends one ember.
         public bool Recall()
         {
-            var d = Save.Data;
+            var d = Save.Data; bool free = Assist.FreeRecall;   // the free-recalls assist costs no ember
             if (warping || state != State.Play) return false;
-            if (d.embers <= 0) { Keeper.I.Say("no_embers", 2); return false; }
+            if (d.embers <= 0 && !free) { Keeper.I.Say("no_embers", 2); return false; }
             if (d.beacon < 0 || d.beacon >= course.beacons.Count) return false;
             if (!Warp(course.beacons[d.beacon], "recall", "recall")) return false;
-            d.embers--; d.recalls++;
+            if (!free) d.embers--;
+            d.recalls++;
             return true;
         }
 
@@ -479,15 +488,7 @@ namespace MW
         {
             if (ended) yield break;
             ended = true; state = State.Ending; wick.frozen = true; Lock(false);
-            var d = Save.Data;
-            d.finished = true;
-            if (d.finishTime <= 0)
-            {
-                d.finishTime = d.time;
-                var rec = Save.Records; rec.completions++;
-                if (rec.bestTime <= 0 || d.finishTime < rec.bestTime) rec.bestTime = d.finishTime;
-            }
-            CaptureStand(); Save.Write();
+            RecordFinish();
             ui.Clear();
             Music.I.Play("ending", false);
             Sfx.Ui("beacon_light", 1);
@@ -537,6 +538,43 @@ namespace MW
             ui.Toast($"{d.falls} falls  ·  {d.fallen:0} m fallen");
         }
 
+        /// The moon is lit: the finish time and split, then the records (not for test or bot runs). Save.Write puts the
+        /// records down with the save.
+        public void RecordFinish()
+        {
+            var d = Save.Data;
+            d.finished = true;
+            if (d.finishTime <= 0)
+            {
+                d.finishTime = d.time; d.splits[Splits.Count - 1] = d.time;
+                if (!testing && !Bot.Running) Splits.Finish(d);
+            }
+            CaptureStand(); Save.Write();
+        }
+
+        // First run only: if the title can't hold 50 frames a second, drop one graphics level and say so.
+        readonly List<float> titleFrames = new List<float>(); float titleSince;
+        void AutoQuality()
+        {
+            var s = Save.Data.settings;
+            if (s.autoQuality == 1 || Application.isMobilePlatform || testing || Application.isEditor && Gfx.FakeFps <= 0) return;
+            if (titleSince <= 0) { titleSince = Time.unscaledTime; titleFrames.Clear(); }
+            float t = Time.unscaledTime - titleSince;
+            if (t < 1) return;                       // let the first frames settle
+            titleFrames.Add(Gfx.FakeFps > 0 ? 1f / Gfx.FakeFps : Time.unscaledDeltaTime);
+            if (t < 5) return;
+            titleFrames.Sort(); float median = titleFrames[titleFrames.Count / 2] * 1000;
+            s.autoQuality = 1;
+            if (median > 20 && s.quality >= 0 && s.quality < Gfx.Names.Length - 1)
+            {
+                s.quality++; Gfx.Apply(s.quality);
+                ui.Toast($"Graphics set to {Gfx.Names[s.quality]} to keep it smooth");
+                Debug.Log($"MW auto quality: median {median:0.0} ms, now {Gfx.Names[s.quality]}");
+            }
+            else Debug.Log($"MW auto quality: median {median:0.0} ms, keeping {Gfx.Names[Mathf.Clamp(s.quality, 0, 3)]}");
+            Save.Write();
+        }
+
         public void ContinueAfterEnding()
         {
             if (endRoutine != null) { StopCoroutine(endRoutine); endRoutine = null; }
@@ -548,7 +586,12 @@ namespace MW
         {
             var s = Save.Data.settings;
             Music.I.volume = s.music; Sfx.Volume = s.sfx; if (Keeper.I) Keeper.I.volume = s.voice;
-            In.Sensitivity = s.sensitivity; In.InvertY = s.invertY == 1 ? -1 : 1;
+            In.Sensitivity = s.sensitivity; In.InvertY = s.invertY == 1 ? -1 : 1; In.ToggleFloat = s.toggleFloat == 1;
+            Wick.HeatMul = Assist.Heat;
+            if (rig) rig.baseFov = Mathf.Clamp(s.fov, 50, 95);
+            CameraRig.ShakeOn = s.shake == 1; CameraRig.FallZoomOn = s.fallZoom == 1;
+            WickRig.Marker = s.marker == 1;
+            if (state == State.Play) Time.timeScale = Assist.Speed;
             Gfx.Apply(s.quality);
         }
 
@@ -561,19 +604,53 @@ namespace MW
     public static class Gfx
     {
         public static readonly string[] Names = { "Ultra", "High", "Medium", "Low" };
-        public static int Level;
+        public static readonly string[] Caps = { "VSync", "30", "60", "120", "144", "Unlimited" };
+        static readonly int[] CapFps = { -1, 30, 60, 120, 144, -1 };
+        public static int Level; public static float FakeFps;   // FakeFps: tests pretend the title runs this slowly (-mw-fakefps)
         public static void Init()
         {
             if (Save.Data.settings.quality < 0)
                 Save.Data.settings.quality = Application.isMobilePlatform ? 5 : SystemInfo.graphicsMemorySize >= 8000 ? 0 : SystemInfo.graphicsMemorySize >= 4000 ? 1 : 2;
+            FakeFps = Args.F("-mw-fakefps", FakeFps);
             Apply(Save.Data.settings.quality);
+            ApplyDisplay(Save.Data.settings);
         }
         public static void Apply(int q)
         {
             if (Application.isMobilePlatform) q = 5;
             Level = Mathf.Clamp(q, 0, QualitySettings.names.Length - 1);
             if (QualitySettings.GetQualityLevel() != Level) QualitySettings.SetQualityLevel(Level, true);
-            QualitySettings.vSyncCount = Application.isMobilePlatform ? 0 : 1;
+            if (Bot.Running) return;   // the bot runs flat out
+            var s = Save.Data.settings;
+            if (Application.isMobilePlatform) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = 60; return; }
+            int cap = Mathf.Clamp(s.frameCap, 0, Caps.Length - 1);
+            QualitySettings.vSyncCount = cap == 0 ? 1 : 0;
+            Application.targetFrameRate = CapFps[cap];
+        }
+
+        /// Window mode and resolution. Untouched until the player changes one of them.
+        public static readonly FullScreenMode[] Modes = Application.platform == RuntimePlatform.WindowsPlayer
+            ? new[] { FullScreenMode.FullScreenWindow, FullScreenMode.ExclusiveFullScreen, FullScreenMode.Windowed }
+            : new[] { FullScreenMode.FullScreenWindow, FullScreenMode.Windowed };
+        public static string ModeName(FullScreenMode m) => m switch { FullScreenMode.ExclusiveFullScreen => "Exclusive", FullScreenMode.Windowed => "Windowed", FullScreenMode.MaximizedWindow => "Windowed", _ => "Fullscreen" };
+        public static FullScreenMode Mode(Settings s) => s.windowMode < 0 ? Screen.fullScreenMode : (FullScreenMode)s.windowMode;
+
+        /// Every distinct size the display offers, at least 1280x720, smallest first.
+        public static List<Vector2Int> Resolutions()
+        {
+            var list = new List<Vector2Int>();
+            foreach (var r in Screen.resolutions) { var v = new Vector2Int(r.width, r.height); if (v.x >= 1280 && v.y >= 720 && !list.Contains(v)) list.Add(v); }
+            list.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+            return list;
+        }
+
+        public static void ApplyDisplay(Settings s)
+        {
+            if (Application.isMobilePlatform || Application.isEditor || s.windowMode < 0 && s.resW <= 0) return;
+            var mode = Mode(s);
+            int w = s.resW, h = s.resH;
+            if (w <= 0) { if (mode == FullScreenMode.Windowed) { w = Mathf.Min(1600, Display.main.systemWidth); h = Mathf.Min(900, Display.main.systemHeight); } else { w = Display.main.systemWidth; h = Display.main.systemHeight; } }
+            if (Screen.width != w || Screen.height != h || Screen.fullScreenMode != mode) Screen.SetResolution(w, h, mode);
         }
     }
 }
