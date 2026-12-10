@@ -159,7 +159,7 @@ namespace MW.EditorTools
         static void Player(BuildTarget target, string name)
         {
             ProjectSetup.Identity();
-            AlwaysInclude("MW/Prop", "MW/Glass", "MW/Particle", "MW/Sky", "MW/CloudSea", "MW/MothGlass", "MW/Glow",
+            AlwaysInclude("MW/Prop", "MW/Glass", "MW/Particle", "MW/Sky", "MW/CloudSea", "MW/MothGlass", "MW/Glow", "MW/Telegraph", "MW/Ocean", "MW/Beam",
                           "Hidden/Universal Render Pipeline/BokehDepthOfField",
                           "Hidden/Universal Render Pipeline/GaussianDepthOfField");
             var group = BuildPipeline.GetBuildTargetGroup(target);

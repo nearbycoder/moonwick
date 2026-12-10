@@ -452,6 +452,7 @@ namespace MW
             Vector2 h = new Vector2(side.x, side.z);
             if (!Place(rng.Pick(defs), z, from.p, h, gap, dy, hard ? Hop.Puff : Hop.Jump, out var p, out var spot, out _)) return false;
             p.phase = rng.Range(0, 10f); ConfigureMech(p); p.Begin();
+            sideHops.Add((from.p, spot.p, hard ? Hop.Puff : Hop.Jump));
             var e = Ember.Make(embers.Count, spot.p + Vector3.up * .75f, Anchor(p, spot), zoneRoots[z.index]);
             embers.Add(e);
             return true;

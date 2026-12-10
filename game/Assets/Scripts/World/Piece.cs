@@ -271,7 +271,7 @@ namespace MW
                     }
                 }
                 Vector3 d = p - volBase; float along = Vector3.Dot(d, volDir);
-                if (along > 0 && along < 14 && (d - volDir * along).sqrMagnitude < 9) w.extForce += volDir * 26f;
+                if (along > 0 && along < 14 && (d - volDir * along).sqrMagnitude < 9 && dt > 0 && !w.clambering) w.extForce += volDir * 26f;
             }
             else { mover.localScale = baseScale; emit = 0; }
         }
@@ -336,7 +336,7 @@ namespace MW
                 }
                 if (standTime <= 0) touched = false;
                 mover.localPosition = iciclePos + (standTime > 0 ? Random.insideUnitSphere * Mathf.Lerp(.02f, .07f, standTime / .55f) / Mathf.Max(.01f, transform.lossyScale.y) : Vector3.zero);
-                if (standTime > 0 && Random.value < dt * 26) Fx.Mote(Fx.Snow, false, tip + Random.insideUnitSphere * .7f, Vector3.down * Random.Range(1.5f, 3f) + Random.insideUnitSphere * .3f, new Color(.9f, .96f, 1f, .9f), Random.Range(.08f, .16f), 1.4f);
+                if (standTime > 0 && Random.value < dt * 9) Fx.Mote(Fx.Snow, false, tip + Random.insideUnitSphere * .7f, Vector3.down * Random.Range(1.5f, 3f) + Random.insideUnitSphere * .3f, new Color(.9f, .96f, 1f, .9f), Random.Range(.08f, .16f), 1.4f);
                 if (standTime > .55f) { falling = true; fallVel = 0; IcicleDrops++; Sfx.At("ice_crack", tip, 1); }
             }
             else

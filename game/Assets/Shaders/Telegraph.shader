@@ -22,15 +22,17 @@ Shader "MW/Telegraph"
             struct A { float3 p : POSITION; float2 uv : TEXCOORD0; }; struct Vy { float4 cs : SV_POSITION; float2 uv : TEXCOORD0; float d : TEXCOORD1; float3 ws : TEXCOORD2; };
             Vy V(A v) { Vy o; o.ws = TransformObjectToWorld(v.p); o.cs = TransformWorldToHClip(o.ws); o.uv = v.uv; o.d = -TransformWorldToView(o.ws).z; return o; }
             // an anti-aliased line where x crosses 0, about `px` pixels wide
-            half Line(float x, float px) { return saturate(1 - abs(x) / max(fwidth(x) * px, 1e-5)); }
+            // (w is the screen-space rate of the continuous coordinate, so a frac() wrap can't read as a line)
+            half Line(float x, float w, float px) { return saturate(1 - abs(x) / max(w * px, 1e-5)); }
             half4 F(Vy i) : SV_Target
             {
                 float t = _Time.y, v = i.uv.y;
                 half ends = smoothstep(0, .06, v) * smoothstep(1, .9, v);
                 // an electric cage rather than a fog: thin ribs, a ring at each end, faint falling ticks between them
-                float ru = frac(i.uv.x * 18 + .5) - .5;
-                half rib = Line(ru, 1.2) * (.55 + .45 * sin(v * 9 - t * 4 + i.uv.x * 40));
-                half rings = Line(v - .02, 1.6) + Line(v - .98, 1.6) + Line(frac(v * 5 - t * .35) - .5, 1) * .25;
+                float u18 = i.uv.x * 18, wu = fwidth(u18), wv = fwidth(v);
+                float ru = frac(u18 + .5) - .5;
+                half rib = Line(ru, wu, 1.2) * (.55 + .45 * sin(v * 9 - t * 4 + i.uv.x * 40));
+                half rings = Line(v - .02, wv, 1.6) + Line(v - .98, wv, 1.6) + Line(frac(v * 5 - t * .35) - .5, wv * 5, 1) * .25;
                 // as it charges a bright front climbs the cage, with a faint glow behind it
                 half front = exp(-abs(v - _Charge) * 40) * step(.01, _Charge);
                 half fill = step(v, _Charge) * _Charge * (.5 + .5 * sin(v * 30 - t * 12));

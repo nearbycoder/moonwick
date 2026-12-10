@@ -37,9 +37,9 @@ namespace MW
 
             cloudMat = new Material(Shader.Find("MW/CloudSea"));
             clouds = Plane("Cloud sea", cloudMat, Zones.CloudY);
-            seaMat = new Material(Shader.Find("MW/CloudSea"));
-            seaMat.SetFloat("_Scale", .05f); seaMat.SetFloat("_Speed", .05f);
+            seaMat = MakeSea();
             sea = Plane("Sea", seaMat, Zones.SeaY - .4f);
+            AwakeAtmosphere();
 
             volume = new GameObject("Grade").AddComponent<Volume>(); volume.transform.SetParent(transform); volume.isGlobal = true; volume.priority = 10;
             var prof = ScriptableObject.CreateInstance<VolumeProfile>(); volume.sharedProfile = prof;
@@ -79,7 +79,8 @@ namespace MW
                 sunIntensity = L(a.sunIntensity, b.sunIntensity, t), sunPitch = L(a.sunPitch, b.sunPitch, t), sunYaw = Mathf.LerpAngle(a.sunYaw, b.sunYaw, t),
                 fogStart = L(a.fogStart, b.fogStart, t), fogDensity = L(a.fogDensity, b.fogDensity, t), stars = L(a.stars, b.stars, t), aurora = L(a.aurora, b.aurora, t),
                 cirrus = L(a.cirrus, b.cirrus, t), exposure = L(a.exposure, b.exposure, t), saturation = L(a.saturation, b.saturation, t), contrast = L(a.contrast, b.contrast, t),
-                bloom = L(a.bloom, b.bloom, t), temperature = L(a.temperature, b.temperature, t), lantern = L(a.lantern, b.lantern, t)
+                bloom = L(a.bloom, b.bloom, t), temperature = L(a.temperature, b.temperature, t), lantern = L(a.lantern, b.lantern, t),
+                heightFog = L(a.heightFog, b.heightFog, t), fillColor = L(a.fillColor, b.fillColor, t), fillIntensity = L(a.fillIntensity, b.fillIntensity, t), rim = L(a.rim, b.rim, t)
             };
         }
 
@@ -105,7 +106,7 @@ namespace MW
             cloudMat.SetColor("_Top", k.cloudTop); cloudMat.SetColor("_Shade", k.cloudShade);
             clouds.position = new Vector3(cp.x, Zones.CloudY, cp.z);
             clouds.gameObject.SetActive(cp.y > Zones.CloudY + 6);
-            seaMat.SetColor("_Top", Color.Lerp(new Color(.32f, .55f, .66f), k.horizon, .25f)); seaMat.SetColor("_Shade", new Color(.06f, .2f, .3f));
+            Atmosphere(k, cp);
             sea.position = new Vector3(cp.x, Zones.SeaY - .4f, cp.z);
             sea.gameObject.SetActive(cp.y < Zones.CloudY + 6);
 
@@ -133,6 +134,52 @@ namespace MW
             probe.transform.position = cp;
             if ((probeTimer -= Time.deltaTime) <= 0) { probeTimer = 1.5f; probe.RenderProbe(); }
             if ((envTimer -= Time.deltaTime) <= 0) { envTimer = 2f; DynamicGI.UpdateEnvironment(); }
+        }
+
+        // ---------------------------------------------------------------- atmosphere: the sea, the horizon, height fog, night fill
+        // (kept together so it merges cleanly with other changes to the sky)
+        Light fill;
+        public static readonly int HorizonId = Shader.PropertyToID("_MW_Horizon"), BelowId = Shader.PropertyToID("_MW_Below"), HeightFogId = Shader.PropertyToID("_MW_HeightFog"),
+            RimId = Shader.PropertyToID("_MW_Rim"), LiteId = Shader.PropertyToID("_MW_Lite"), NoDepthId = Shader.PropertyToID("_MW_NoDepth");
+
+        static Material MakeSea()
+        {
+            var sh = Shader.Find("MW/Ocean");
+            if (sh) return new Material(sh) { name = "Ocean" };
+            var m = new Material(Shader.Find("MW/CloudSea")); m.SetFloat("_Scale", .05f); m.SetFloat("_Speed", .05f); return m;
+        }
+
+        void AwakeAtmosphere()
+        {
+            // a soft, shadowless light from opposite the sun: at night it keeps the junk readable without washing out the dark
+            fill = new GameObject("Fill").AddComponent<Light>(); fill.transform.SetParent(transform);
+            fill.type = LightType.Directional; fill.shadows = LightShadows.None; fill.intensity = 0; fill.enabled = false;
+            Shader.SetGlobalFloat(RimId, .35f);
+        }
+
+        public static bool AtmosOff; // dev A/B: the pre-iteration-13 look (no height fog, fill or strong rim)
+        void Atmosphere(Look k, Vector3 cp)
+        {
+            if (AtmosOff) { k.heightFog = 0; k.fillIntensity = 0; k.rim = .35f; }
+            // the sky's own horizon and below-horizon colours, so the sea and the cloud sea can fade into exactly that
+            Shader.SetGlobalVector(HorizonId, Color.Lerp(k.horizon, Color.white, flash * .5f).linear);
+            Shader.SetGlobalVector(BelowId, k.below.linear);
+            // things far below you sink into haze: thicker the further down, and only past a little distance
+            Shader.SetGlobalVector(HeightFogId, new Vector4(cp.y - 25, k.heightFog, 70, 0));
+            Shader.SetGlobalFloat(RimId, k.rim);
+            Shader.SetGlobalFloat(LiteId, Gfx.Level >= 4 ? 1 : 0);
+            Shader.SetGlobalFloat(NoDepthId, Gfx.Level >= 5 ? 1 : 0);
+            // the sea: a little of the sky's horizon in its deep colour, more green-blue light through the crests by day
+            seaMat.SetColor("_Deep", Color.Lerp(new Color(.02f, .09f, .13f), k.horizon * .2f, .25f));
+            seaMat.SetColor("_Scatter", Color.Lerp(new Color(.05f, .36f, .38f), k.sun * .3f, .2f));
+            // night fill
+            bool on = k.fillIntensity > .01f;
+            if (fill.enabled != on) fill.enabled = on;
+            if (on)
+            {
+                fill.color = k.fillColor; fill.intensity = k.fillIntensity * (1 + flash);
+                fill.transform.rotation = Quaternion.Euler(38, k.sunYaw + 180, 0);
+            }
         }
     }
 }

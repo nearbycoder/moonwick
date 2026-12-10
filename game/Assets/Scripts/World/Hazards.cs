@@ -32,25 +32,29 @@ namespace MW
                 // across the route, but never more than 50 degrees off it, so it shoves you along or aside, not off
                 Vector3 tan = PathTangent(w.transform.position);
                 Dir = Quaternion.Euler(0, Mathf.Sin(n * 2.39f) * 50, 0) * tan;
-                Sfx.At("wind_gust", w.transform.position - Dir * 7 + Vector3.up * 2, .9f);
+                // the sound is the warning, so only when a tell is really starting (not on arriving mid-cycle)
+                if (c < TellTime) Sfx.At("wind_gust", w.transform.position - Dir * 7 + Vector3.up * 2, .9f);
             }
             var was = Phase;
             Phase = c < TellTime ? State.Tell : c < TellTime + BlowTime ? State.Blow : State.Calm;
             if (Phase == State.Blow && was != State.Blow) Cycles++;
             float target = Phase == State.Tell ? Mathf.SmoothStep(0, .3f, c / TellTime)
-                         : Phase == State.Blow ? Mathf.Clamp01((c - TellTime) / .25f) * Mathf.Clamp01((TellTime + BlowTime - c) / .3f) : 0;
+                         : Phase == State.Blow ? Mathf.Lerp(.3f, 1, Mathf.Clamp01((c - TellTime) / .25f)) * Mathf.Clamp01((TellTime + BlowTime - c) / .3f) : 0;
             Strength = target;
-            if (Phase == State.Blow) w.extForce += Dir * wind * Strength;
+            // a force for this frame only: nothing while paused (dt 0) or clambering, when Wick doesn't consume it
+            if (Phase == State.Blow && dt > 0 && !w.clambering) w.extForce += Dir * wind * Strength;
             if (Phase != State.Calm) Blowing(w.transform.position, c, dt);
         }
 
-        /// The way the route runs where Wick is: from the stop he's at to the next.
+        /// The way the route runs where Wick is: from the nearest stop to the next. Found by its own search (once a
+        /// cycle), since Game.node can be stale after a resume, a warp or a bot run started mid-course.
         static Vector3 PathTangent(Vector3 at)
         {
-            var c = Course.I; var g = Game.I;
-            if (c && g && g.node >= 0 && g.node + 1 < c.nodes.Count)
+            var c = Course.I; int best = -1; float bd = float.MaxValue;
+            if (c) for (int i = 0; i + 1 < c.nodes.Count; i++) { float d2 = (c.nodes[i].Land - at).sqrMagnitude; if (d2 < bd) { bd = d2; best = i; } }
+            if (best >= 0)
             {
-                Vector3 d = (c.nodes[g.node + 1].Land - c.nodes[g.node].Land).Flat();
+                Vector3 d = (c.nodes[best + 1].Land - c.nodes[best].Land).Flat();
                 if (d.sqrMagnitude > .25f) return d.normalized;
             }
             Vector3 r = at.Flat(); return r.sqrMagnitude > .01f ? Vector3.Cross(Vector3.up, r.normalized) : Vector3.forward;
@@ -92,13 +96,13 @@ namespace MW
                 v.Add(d); uv.Add(new Vector2(i / (float)n, 0)); v.Add(d + Vector3.up); uv.Add(new Vector2(i / (float)n, 1));
             }
             for (int i = 0; i < n; i++) { int a = i * 2; tri.AddRange(new[] { a, a + 1, a + 2, a + 2, a + 1, a + 3 }); }
-            tube = new Mesh { name = "Hazard tube" }; tube.SetVertices(v); tube.SetUVs(0, uv); tube.SetTriangles(tri, 0); tube.RecalculateBounds();
+            tube = new Mesh { name = "Hazard tube" }; tube.SetVertices(v); tube.SetUVs(0, uv); tube.SetTriangles(tri, 0); tube.RecalculateNormals(); tube.RecalculateBounds();
             return tube;
         }
 
         public static Renderer Shell(Transform parent, Vector3 baseAt, float radius, float height, Color c)
         {
-            shellMat ??= new Material(Shader.Find("MW/Telegraph")) { name = "Telegraph shell" };
+            if (!shellMat) { var sh = Shader.Find("MW/Telegraph"); if (!sh) return null; shellMat = new Material(sh) { name = "Telegraph shell" }; }
             var g = new GameObject("Reach"); g.transform.SetParent(parent, true);
             g.transform.SetPositionAndRotation(baseAt, Quaternion.identity);
             var ls = parent.lossyScale; g.transform.localScale = new Vector3(radius / ls.x, height / ls.y, radius / ls.z);
@@ -158,6 +162,10 @@ namespace MW
         /// random numbers, so the rest of the course doesn't change; a slab that would sit in anyone's jump is skipped.
         void Icicles()
         {
+            try { IciclesIn(); } finally { sideHops.Clear(); }
+        }
+        void IciclesIn()
+        {
             var z = Zones.All.Find(q => q.kit.Exists(d => d.mech == Mech.Icicle && d.role == Role.Hazard));
             if (z == null) return;
             var slabs = z.kit.FindAll(d => d.model is "ice_a" or "ice_b" && Kit.Has(z, d));
@@ -203,6 +211,8 @@ namespace MW
             Debug.Log($"MW course: {clusters} icicle clusters ({tried} tried), {icicles} icicles");
         }
         public int icicles;
+        /// The side-ember hops (departure, landing, kind), kept only until the icicles are hung so slabs stay out of them.
+        readonly List<(Vector3 from, Vector3 to, Hop hop)> sideHops = new List<(Vector3, Vector3, Hop)>();
 
         /// A slab overhead mustn't sit inside other junk, or in the flight or headroom of any hop near it.
         bool SlabFree(Piece p, int at)
@@ -215,6 +225,8 @@ namespace MW
                 if (ArcHits(p, nodes[j - 1].Depart, nodes[j].Land, nodes[j].hop)) return false;
                 if (assists.TryGetValue(j, out var s) && (ArcHits(p, nodes[j - 1].Depart, s.at, Hop.Jump) || ArcHits(p, s.at, nodes[j].Land, Hop.Jump))) return false;
             }
+            foreach (var h in sideHops)
+                if (Mathf.Abs(h.to.y - p.bounds.center.y) < 16 && ArcHits(p, h.from, h.to, h.hop)) return false;
             return true;
         }
     }
