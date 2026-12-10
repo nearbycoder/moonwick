@@ -12,6 +12,7 @@ namespace MW
         public Light sun; public Material sky, cloudMat, seaMat; Transform clouds, sea;
         Volume volume; Bloom bloom; ColorAdjustments grade; WhiteBalance wb; Vignette vignette; Tonemapping tone;
         ReflectionProbe probe; float probeTimer, envTimer;
+        public Vista vista; public Air air;
         static float flash;
         public Look now = new Look();
         public float moonLit; public float lanternBoost = 1;
@@ -52,6 +53,14 @@ namespace MW
             probe = new GameObject("Sky probe").AddComponent<ReflectionProbe>(); probe.transform.SetParent(transform);
             probe.mode = ReflectionProbeMode.Realtime; probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting; probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
             probe.size = new Vector3(5000, 5000, 5000); probe.cullingMask = 0; probe.resolution = 128; probe.hdr = true; probe.importance = 0; probe.clearFlags = ReflectionProbeClearFlags.Skybox;
+        }
+
+        /// The Updraft made visible (its walls, far junk and gulls) and the air motes. They hang off the sky rather than the
+        /// course because they belong to wherever the camera is, not to any zone.
+        void Start()
+        {
+            vista = new GameObject("Vista").AddComponent<Vista>(); vista.transform.SetParent(transform, false);
+            air = new GameObject("Air").AddComponent<Air>(); air.transform.SetParent(transform, false);
         }
 
         Transform Plane(string name, Material m, float y)
@@ -108,6 +117,12 @@ namespace MW
             seaMat.SetColor("_Top", Color.Lerp(new Color(.32f, .55f, .66f), k.horizon, .25f)); seaMat.SetColor("_Shade", new Color(.06f, .2f, .3f));
             sea.position = new Vector3(cp.x, Zones.SeaY - .4f, cp.z);
             sea.gameObject.SetActive(cp.y < Zones.CloudY + 6);
+            // the whirlwind's walls take the haze and horizon of wherever you are, and light up with the storm's flashes
+            if (vista)
+            {
+                Color rim = Color.Lerp(Color.Lerp(k.horizon, k.sun, .15f), Color.white, flash * .4f);
+                foreach (var m in vista.walls) { m.SetColor("_Tint", k.fog); m.SetColor("_Rim", rim); }
+            }
 
             grade.postExposure.value = k.exposure + flash * 1.2f; grade.contrast.value = k.contrast; grade.saturation.value = k.saturation;
             wb.temperature.value = k.temperature; bloom.intensity.value = k.bloom;
