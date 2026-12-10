@@ -1,4 +1,7 @@
-"""Sign the Unity player's native code from the inside out."""
+"""Signs Moonwick.app (a Unity player) from the inside out with the hardened runtime, for Developer ID distribution.
+
+  python3 macos/sign_app.py Builds/Moonwick.app "Developer ID Application: …"
+"""
 
 import plistlib
 import subprocess

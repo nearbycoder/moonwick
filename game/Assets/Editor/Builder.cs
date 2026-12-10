@@ -47,14 +47,14 @@ namespace MW.EditorTools
         {
             bool sim = Environment.GetEnvironmentVariable("MW_SIM") == "1";
             var ios = NamedBuildTarget.iOS;
-            PlayerSettings.SetApplicationIdentifier(ios, "com.nearbycoder.moonwick");
+            PlayerSettings.SetApplicationIdentifier(ios, ProjectSetup.BundleId);
             PlayerSettings.SetScriptingBackend(ios, ScriptingImplementation.IL2CPP);
             PlayerSettings.iOS.sdkVersion = sim ? iOSSdkVersion.SimulatorSDK : iOSSdkVersion.DeviceSDK;
             PlayerSettings.iOS.simulatorSdkArchitecture = AppleMobileArchitectureSimulator.ARM64;
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
             PlayerSettings.iOS.appleDeveloperTeamID = Environment.GetEnvironmentVariable("MW_TEAM") ?? "";
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
-            PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("MW_BUILD") ?? "1";
+            PlayerSettings.iOS.buildNumber = ProjectSetup.BuildNumber().ToString();
             // Apple's icons are square and solid. They round the corners themselves.
             var square = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/AppIconSquare.png");
             foreach (var kind in PlayerSettings.GetSupportedIconKinds(ios))
@@ -82,10 +82,10 @@ namespace MW.EditorTools
         public static void Android()
         {
             var android = NamedBuildTarget.Android;
-            PlayerSettings.SetApplicationIdentifier(android, "com.nearbycoder.moonwick");
+            PlayerSettings.SetApplicationIdentifier(android, ProjectSetup.BundleId);
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-            PlayerSettings.Android.bundleVersionCode = int.Parse(Environment.GetEnvironmentVariable("MW_BUILD") ?? "1");
+            PlayerSettings.Android.bundleVersionCode = ProjectSetup.BuildNumber();
             PlayerSettings.Android.splitApplicationBinary = false;
             EditorUserBuildSettings.buildAppBundle = false; // one file people can install themselves
             string keystore = Environment.GetEnvironmentVariable("MW_KEYSTORE");
@@ -179,6 +179,15 @@ namespace MW.EditorTools
                                                                        target = target, targetGroup = group,
                                                                        options = Dev ? BuildOptions.Development : BuildOptions.None });
             Dev = false;
+            // The version and build numbers come from git for each build; the project keeps neutral ones, so building
+            // doesn't leave ProjectSettings changed.
+            string built = $"{PlayerSettings.bundleVersion} build {ProjectSetup.BuildNumber()}";
+            PlayerSettings.bundleVersion = "1.0";
+            PlayerSettings.macOS.buildNumber = "0";
+            PlayerSettings.iOS.buildNumber = "1";
+            PlayerSettings.Android.bundleVersionCode = 1;
+            AssetDatabase.SaveAssets();
+            Debug.Log("MW VERSION " + built);
             Debug.Log(
                 $"MW BUILD {target} {r.summary.result} {r.summary.totalSize / 1000000}MB errors {r.summary.totalErrors} time {r.summary.totalTime}");
             if (r.summary.result != BuildResult.Succeeded && Application.isBatchMode) EditorApplication.Exit(3);

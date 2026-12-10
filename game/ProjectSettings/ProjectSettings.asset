@@ -170,9 +170,9 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Android: com.nearbycoder.legaltenderizer2
+    Android: com.nearbycoder.moonwick
     Standalone: com.nearbycoder.moonwick
-    iPhone: com.nearbycoder.legaltenderizer2
+    iPhone: com.nearbycoder.moonwick
   buildNumber:
     Standalone: 0
     VisionOS: 0
@@ -275,8 +275,8 @@ PlayerSettings:
   AndroidAllowedArchitectures: -1
   AndroidSplashScreenScale: 0
   androidSplashScreen: {fileID: 0}
-  AndroidKeystoreName: /Users/nearby/.legal-tenderizer-2/android/legal-tenderizer-2.keystore
-  AndroidKeyaliasName: lt2
+  AndroidKeystoreName: 
+  AndroidKeyaliasName: 
   AndroidEnableArmv9SecurityFeatures: 0
   AndroidEnableArm64MTE: 0
   AndroidBuildApkPerCpuArchitecture: 0
@@ -821,7 +821,7 @@ PlayerSettings:
   webGLDebugSymbols: 0
   webGLEmscriptenArgs: 
   webGLModulesDirectory: 
-  webGLTemplate: PROJECT:LegalTenderizer
+  webGLTemplate: APPLICATION:Default
   webGLAnalyzeBuildSize: 0
   webGLUseEmbeddedResources: 0
   webGLCompressionFormat: 1
