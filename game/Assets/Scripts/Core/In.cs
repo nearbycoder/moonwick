@@ -4,6 +4,7 @@ using UnityEngine.InputSystem;
 namespace MW
 {
     public enum Device { Keyboard, Pad, Touch }
+    public enum PadKind { Xbox, PlayStation, Switch, Generic }
 
     /// Every input the game reads, gathered once a frame from keyboard and mouse, gamepads and the touch overlay.
     /// The test bot can take over by setting Bot and writing the fields itself.
@@ -22,6 +23,40 @@ namespace MW
         public static bool ToggleFloat; static bool latched, swallow;
         public static void OnPuff() { if (ToggleFloat) latched = true; }
         public static void ClearLatch() { latched = false; }
+
+        // ---------------------------------------------------------------- button names, for hints and footers
+        /// Which family the current gamepad is, from its layout name and maker (a DualSense is a kind of DualShock).
+        public static PadKind PadKind
+        {
+            get
+            {
+                var p = Gamepad.current; if (p == null) return PadKind.Generic;
+                string n = (p.layout + " " + p.GetType().Name + " " + p.description.manufacturer + " " + p.description.product).ToLowerInvariant();
+                if (n.Contains("dualshock") || n.Contains("dualsense") || n.Contains("sony") || n.Contains("playstation")) return PadKind.PlayStation;
+                if (n.Contains("switch") || n.Contains("nintendo") || n.Contains("joy-con")) return PadKind.Switch;
+                if (n.Contains("xinput") || n.Contains("xbox") || n.Contains("microsoft")) return PadKind.Xbox;
+                return PadKind.Generic;
+            }
+        }
+
+        /// The button for an action on the device last used, as a GlyphLine token: "[✕]", "[A]", "[k:Space]", "[lantern]".
+        /// Actions: jump, confirm, back, pause, tabs. The Switch's south button is B, so its labels swap.
+        public static string Glyph(string action) => Glyph(action, Last, PadKind);
+        public static string Glyph(string action, Device d, PadKind k)
+        {
+            if (d == Device.Touch)
+                return action switch { "jump" => "[lantern]", "back" => "", "tabs" => "", _ => "" };
+            if (d == Device.Pad)
+                return action switch
+                {
+                    "jump" or "confirm" => k switch { PadKind.PlayStation => "[✕]", PadKind.Switch => "[B]", _ => "[A]" },
+                    "back" => k switch { PadKind.PlayStation => "[○]", PadKind.Switch => "[A]", _ => "[B]" },
+                    "tabs" => k switch { PadKind.PlayStation => "[L1] [R1]", PadKind.Switch => "[L] [R]", _ => "[LB] [RB]" },
+                    "pause" => k switch { PadKind.PlayStation => "[Options]", PadKind.Switch => "[+]", _ => "[Menu]" },
+                    _ => ""
+                };
+            return action switch { "jump" => "[k:Space]", "confirm" => "[k:Enter]", "back" or "pause" => "[k:Esc]", "tabs" => "[k:Q] [k:E]", _ => "" };
+        }
 
         public static void Poll()
         {

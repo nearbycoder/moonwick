@@ -35,7 +35,7 @@ namespace MW
             I = this;
             Application.targetFrameRate = Application.isMobilePlatform ? 60 : -1;
             Save.Load();
-            testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour") || Args.Has("-mw-pages");
+            testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour") || Args.Has("-mw-pages") || Args.Has("-mw-layouts");
             if (testing && !Args.Has("-mw-keep")) Save.Data = new SaveData { settings = Save.Data.settings };
         }
 
@@ -74,6 +74,7 @@ namespace MW
             if (Args.Has("-mw-play")) { Begin(false); yield break; }
             ToTitle();
             if (Args.Has("-mw-pages")) Pages.Run(null, Args.Get("-mw-sizes", null));
+            if (Args.Has("-mw-layouts")) Pages.Run(Args.Get("-mw-layouts", "Layouts"), Pages.Layouts);
         }
 
         /// Steps a build by hand so an exception in it is caught: the player gets a page that says so, with the log's path
@@ -297,15 +298,24 @@ namespace MW
         }
 
         /// The title drifts round the spire at the height you've climbed to, so it shows where you left off.
-        void TitleCamera()
+        /// The title's slow orbit. The camera looks to the left of the spire by however much keeps the spire's near edge
+        /// (taken as 18 m out from its axis) right of 55% of the screen's width, whatever shape the screen is: wider
+        /// screens see more to each side, so the look has to swing further.
+        public void TitleCamera(bool snap = false)
         {
             float t = Time.time * .025f + 2.2f, y = wick ? wick.transform.position.y : 10;
             Vector3 c = new Vector3(0, y, 0);
-            Vector3 pos = c + new Vector3(Mathf.Cos(t) * 58, -6 + Mathf.Sin(t * 1.7f) * 1.5f, Mathf.Sin(t) * 58);
+            const float dist = 58, edge = 18;
+            Vector3 pos = c + new Vector3(Mathf.Cos(t) * dist, -6 + Mathf.Sin(t * 1.7f) * 1.5f, Mathf.Sin(t) * dist);
             if (pos.y < Zones.SeaY + 4) pos.y = Zones.SeaY + 4;
             Vector3 fwd = (c - pos).Flat().normalized, right = Vector3.Cross(Vector3.up, fwd);
+            float aspect = ui ? ui.W / (float)Mathf.Max(1, ui.H) : rig.cam.aspect;
+            float halfW = Mathf.Tan(rig.cam.fieldOfView * .5f * Mathf.Deg2Rad) * aspect;          // tan of half the horizontal view
+            float angle = Mathf.Atan(edge / dist) + Mathf.Atan(.1f * halfW) + .02f;              // .1: from the centre to 55%
+            float off = dist * Mathf.Tan(angle);
             rig.cinePos = pos;
-            rig.cineLook = c + Vector3.up * 14 - right * 24;   // the spire sits on the right, the menu on the left
+            rig.cineLook = c + Vector3.up * 14 - right * off;   // the spire sits on the right, the menu on the left
+            if (snap) { rig.transform.position = rig.cinePos; rig.transform.LookAt(rig.cineLook); }
         }
 
         public void Pause(bool on)

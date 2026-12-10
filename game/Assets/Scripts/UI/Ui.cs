@@ -16,11 +16,14 @@ namespace MW
         public static readonly Color Cream = new Color(.96f, .92f, .82f), Ember = new Color(1f, .66f, .3f), Dim = new Color(.96f, .92f, .82f, .55f),
             Ink = new Color(.04f, .05f, .09f, .78f), Night = new Color(.03f, .035f, .06f);
         public Font serif, sans; Sprite round, dot, soft;
-        Canvas canvas; RectTransform root, safe;
-        readonly Dictionary<string, GameObject> pages = new Dictionary<string, GameObject>();
+        public Sprite Soft => soft;
+        Canvas canvas; CanvasScaler scaler; RectTransform root, safe, column, backRoot;
+        readonly Dictionary<string, GameObject> pages = new Dictionary<string, GameObject>(), backs = new Dictionary<string, GameObject>();
         string page = "", returnTo = "title"; int pageFrame;
-        GameObject hud; Image fade; Text subtitle; Image subBack; Text toast; CanvasGroup toastGroup; Text hint; CanvasGroup hintGroup;
-        CanvasGroup card; Text cardName, cardSub, cardAlt;
+        GameObject hud; Image fade; Text subtitle; Image subBack; Text toast; CanvasGroup toastGroup; RectTransform toastRect; Image toastIcon;
+        GlyphLine hint; CanvasGroup hintGroup;
+        CanvasGroup card; RectTransform cardRect, ruleL, ruleR; Text cardName, cardSub, cardAlt;
+        RectTransform bullet; CanvasGroup bulletGroup; bool bulletShown;
         Text alt, embers, timer, timerTag, splitText; CanvasGroup splitGroup; float splitUntil; RectTransform altMarker, altBest, heatRect; Image heatFill; CanvasGroup heatGroup;
         Text cardDelta;
         Text loadStatus; Image loadBar; GameObject touch;
@@ -38,8 +41,8 @@ namespace MW
             round = MakeRound(64, 22, false); dot = MakeRound(64, 32, false); soft = MakeRound(128, 64, true);
 
             canvas = gameObject.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay; canvas.sortingOrder = 10;
-            var scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = .6f;
+            scaler = gameObject.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080); Shape();
             gameObject.AddComponent<GraphicRaycaster>();
             root = (RectTransform)transform;
             if (!FindFirstObjectByType<EventSystem>())
@@ -47,22 +50,33 @@ namespace MW
                 var es = new GameObject("EventSystem"); es.transform.SetParent(transform);
                 es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>();
             }
-            safe = Rect("Safe", root, Vector2.zero, Vector2.one); FitSafe();
+            // full-screen backdrops for pages sit under everything else; pages themselves live in a centred column at most
+            // 1920 wide inside the safe area, so a wide screen keeps its menus together and the scenery to the side
+            backRoot = Rect("Backs", root, Vector2.zero, Vector2.one);
+            safe = Rect("Safe", root, Vector2.zero, Vector2.one);
+            column = Rect("Column", safe, new Vector2(.5f, 0), new Vector2(.5f, 1)); FitSafe();
 
             BuildHud(); BuildCard();
-            subBack = Img("Subtitle back", safe, Ink); Anchor(subBack.rectTransform, new Vector2(.5f, 0), new Vector2(0, 96), new Vector2(900, 70));
+            // subtitles: the bottom lane, growing upward from 70
+            subBack = Img("Subtitle back", safe, Ink); subBack.sprite = round; subBack.type = Image.Type.Sliced;
+            Anchor(subBack.rectTransform, new Vector2(.5f, 0), new Vector2(0, 70), new Vector2(900, 70), new Vector2(.5f, 0));
             subtitle = Label(subBack.transform, "", sans, 34, Cream, TextAnchor.MiddleCenter); Fill(subtitle.rectTransform, 24, 10);
             subBack.gameObject.SetActive(false);
             BuildToast();
             BuildLoading(); BuildTitle(); BuildConfirm(); BuildPause(); BuildSettings(); BuildStats(); BuildCredits();
+            // the ember bullet that slides to whatever is selected
+            bullet = Rect("Bullet", root, new Vector2(.5f, .5f), new Vector2(.5f, .5f)); bullet.sizeDelta = new Vector2(14, 14);
+            var bg = Img("Glow", bullet, new Color(1, .55f, .2f, .45f)); bg.sprite = soft; Anchor(bg.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(54, 54));
+            var bd = Img("Dot", bullet, Ember); bd.sprite = dot; Fill(bd.rectTransform);
+            bulletGroup = bullet.gameObject.AddComponent<CanvasGroup>(); bulletGroup.alpha = 0; bulletGroup.blocksRaycasts = false;
             fade = Img("Fade", root, Color.black); Fill(fade.rectTransform); fade.raycastTarget = false; fade.color = new Color(0, 0, 0, 0);
-            if (Application.isMobilePlatform || Args.Has("-mw-touch")) BuildTouch();
+            if (TouchUi) BuildTouch();
             Show("");
         }
 
         // ---------------------------------------------------------------- public, called by Game
 
-        public void Loading(bool on) { Show(on ? "loading" : ""); if (on) fade.color = new Color(0, 0, 0, 0); }
+        public void Loading(bool on) { Show(on ? "loading" : ""); if (on) { fade.color = new Color(0, 0, 0, 0); quoteIx = -1; Quote(); quoteAt -= .5f; Quote(); } }
 
         public void Title()
         {
@@ -83,6 +97,7 @@ namespace MW
             var rt = recall.GetComponentInChildren<Text>();
             rt.text = Assist.FreeRecall ? "Recall to beacon   <color=#FFB45A>(free)</color>" : $"Recall to beacon   <color=#FFB45A>(1 ember · you have {Save.Data.embers})</color>";
             recall.GetComponent<LayoutElement>().preferredWidth = Mathf.Max(620, rt.preferredWidth * 1.08f + 70);   // text width shifts a little with the screen scale
+            pauseFoot.Set(PauseFoot()); footFor = In.Last;
             Select(pages["pause"].transform.Find("Menu/Resume").gameObject);
         }
         public void Clear() { Show(""); }
@@ -137,6 +152,8 @@ namespace MW
                 loadBar.fillAmount = Mathf.MoveTowards(loadBar.fillAmount, Course.I.progress, Time.unscaledDeltaTime * 2);
                 loadStatus.text = Course.I.status;
             }
+            if (page == "loading") Quote();
+            if (page == "pause" && In.Back && CanUnpause && g) g.Pause(false);
             if (In.Back && Time.frameCount != pageFrame)
             {
                 if (page == "settings" || page == "stats") { Sfx.Ui("ui_back"); Show(returnTo); if (returnTo == "pause") Pause(); else Title(); }
@@ -145,8 +162,9 @@ namespace MW
             if (page == "settings")
             {
                 if (In.TabPrev) SetTab(tab - 1, true); else if (In.TabNext) SetTab(tab + 1, true);
-                if (In.Last != footFor) { footFor = In.Last; settingsFoot.text = Foot(); }
+                if (In.Last != footFor) { footFor = In.Last; settingsFoot.Set(Foot()); }
             }
+            if (page == "pause" && In.Last != footFor) { footFor = In.Last; pauseFoot.Set(PauseFoot()); }
             // keep something selected for pads and keys
             var es = EventSystem.current;
             if (es && page != "" && page != "hud" && page != "loading")
@@ -156,6 +174,7 @@ namespace MW
                 if (sel != lastSelected && sel && lastSelected) Sfx.Ui("ui_move", .35f);
                 lastSelected = sel;
             }
+            Bullet();
 
             // subtitles
             var k = Keeper.I;
@@ -164,30 +183,34 @@ namespace MW
             if (sub && (subtitle.text != k.subtitle || subtitle.fontSize != subPx))
             {
                 subtitle.fontSize = subPx; subtitle.text = k.subtitle;
-                float maxW = Mathf.Min(1500, ((RectTransform)safe).rect.width - 120);
+                float maxW = Mathf.Min(1500, safe.rect.width - 120);
                 float w = Mathf.Min(maxW, subtitle.preferredWidth + 70); subBack.rectTransform.sizeDelta = new Vector2(w, 0); Canvas.ForceUpdateCanvases();
                 subBack.rectTransform.sizeDelta = new Vector2(w, subtitle.preferredHeight + 28);
             }
-            subBack.gameObject.SetActive(sub);
+            if (!LanesOn) subBack.gameObject.SetActive(sub);
 
-            // toasts
-            if (Time.unscaledTime > toastUntil && toasts.Count > 0) { toast.text = toasts.Dequeue(); toastUntil = Time.unscaledTime + 2.2f; }
+            // toasts: an icon and a line, sliding down into the top lane
+            if (Time.unscaledTime > toastUntil && toasts.Count > 0)
+            {
+                toast.text = toasts.Dequeue(); toastUntil = Time.unscaledTime + 2.4f;
+                toastRect.sizeDelta = new Vector2(toast.preferredWidth + 118, 62);
+            }
             toastGroup.alpha = Mathf.MoveTowards(toastGroup.alpha, Time.unscaledTime < toastUntil - .3f && (page == "hud" || page == "title") ? 1 : 0, Time.unscaledDeltaTime * 4);
+            float ts = 1 - toastGroup.alpha; toastRect.anchoredPosition = new Vector2(0, -80 + 34 * ts * ts);
 
             if (page == "hud" && g && g.wick) Hud(g.wick, d);
-            if (touch) touch.SetActive(page == "hud");
-            if (touch && page == "hud") Touch();
+            if (touch) touch.SetActive(page == "hud" && (TouchUi || touchForShot));
+            if (touch && page == "hud" && TouchUi) Touch();
             else { In.TouchMove = Vector2.zero; In.TouchJump = false; }
         }
 
         void Hud(Wick w, SaveData d)
         {
-            float y = w.transform.position.y, top = Zones.All[^1].y1;
-            var z = Zones.At(y);
+            float y = w.transform.position.y;
             alt.text = $"{Mathf.Max(0, y):0} m";
-            altMarker.anchoredPosition = new Vector2(0, Mathf.Clamp01(y / top) * 460);
-            altBest.anchoredPosition = new Vector2(0, Mathf.Clamp01(d.best / top) * 460);
-            embers.text = "× " + d.embers;
+            Rail(y, d);
+            if (d.embers != lastEmbers) { if (lastEmbers >= 0) emberPulse = 0; lastEmbers = d.embers; embers.text = "× " + d.embers; }
+            if (emberPulse < 1) { emberPulse = Mathf.Min(1, emberPulse + Time.unscaledDeltaTime * 2.2f); float k = 1 - emberPulse; emberIcon.localScale = Vector3.one * (1 + .45f * k * k); emberGlow.color = new Color(1, .55f, .2f, .45f + .5f * k * k); }
             float h = Mathf.Clamp01(w.heat / Wick.HeatMax); heatFill.fillAmount = h; heatRect.sizeDelta = new Vector2(160 * Wick.HeatMul, 6);
             heatGroup.alpha = Mathf.MoveTowards(heatGroup.alpha, h < .995f || w.floating ? 1 : 0, Time.unscaledDeltaTime * (h < .995f ? 6 : 1.2f));
             heatFill.color = Color.Lerp(new Color(1, .35f, .2f), Ember, h);
@@ -195,21 +218,76 @@ namespace MW
             timer.gameObject.SetActive(clock); if (clock) timer.text = Precise(d.time);
             timerTag.gameObject.SetActive(d.assisted);
             splitGroup.alpha = Mathf.MoveTowards(splitGroup.alpha, clock && d.settings.showTimer == 2 && Time.unscaledTime < splitUntil ? 1 : 0, Time.unscaledDeltaTime * 2);
-            // the first minute teaches the moves, quietly
-            string tip = null; float t = (float)d.time;
-            bool pad = In.Last == Device.Pad, tch = In.Last == Device.Touch;
-            string jump = pad ? "A" : tch ? "the lantern button" : "Space";
-            if (t < 14) tip = pad ? "Left stick to walk  ·  right stick to look  ·  A to jump" : tch ? "Left thumb to walk  ·  right thumb to look  ·  the lantern button to jump" : "WASD to walk  ·  mouse to look  ·  Space to jump";
-            else if (t < 30 && !w.puffedThisJump && d.falls < 3) tip = $"Press {jump} again in the air for an ember puff";
+            // the first minute teaches the moves, quietly; the hint lane keeps clear of subtitles and zone cards
+            string tip = Tip((float)d.time, w.puffedThisJump, d.falls, Time.time - w.hotAirAt < .2f && !In.Jump && d.seaFalls + d.falls < 400);
+            bool busy = subBack.gameObject.activeSelf || card.alpha > .01f;
+            hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 && !busy ? 1 : 0, Time.unscaledDeltaTime * (busy ? 4 : 1.5f));
+            if (tip != null) hint.Set(tip);
+        }
+
+        /// The hint for this moment of a climb, with the right button in it (In.Glyph), or null.
+        public static string Tip(float t, bool puffed, int falls, bool hotAir)
+        {
+            string jump = In.Glyph("jump"); bool pad = In.Last == Device.Pad, tch = In.Last == Device.Touch;
+            string tip = null;
+            if (t < 14) tip = pad ? $"Left stick to walk  ·  right stick to look  ·  {jump} to jump" : tch ? $"Left thumb to walk  ·  right thumb to look  ·  {jump} to jump" : $"[k:W A S D] to walk  ·  mouse to look  ·  {jump} to jump";
+            else if (t < 30 && !puffed && falls < 3) tip = $"{jump} again in the air for an ember puff";
             else if (t < 48) tip = $"Hold {jump} while falling to float on your lantern";
-            if (Time.time - w.hotAirAt < .2f && !In.Jump && d.seaFalls + d.falls < 400) tip = $"Hold {jump} in the hot air to rise on it";
-            hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 ? 1 : 0, Time.unscaledDeltaTime * 1.5f);
-            if (tip != null) hint.text = tip;
+            if (hotAir) tip = $"Hold {jump} in the hot air to rise on it";
+            return tip;
+        }
+
+        // ---------------------------------------------------------------- the altitude rail
+        const float RailH = 460;
+        readonly List<Image> railZones = new List<Image>(), railTicks = new List<Image>();
+        Image moonFill; int ticksFor = -99, litFor = -99;
+        static readonly Color Unlit = new Color(1, 1, 1, .3f);
+        void Rail(float y, SaveData d)
+        {
+            float top = Zones.All[^1].y1;
+            altMarker.anchoredPosition = new Vector2(0, Mathf.Clamp01(y / top) * RailH);
+            altBest.anchoredPosition = new Vector2(0, Mathf.Clamp01(d.best / top) * RailH);
+            moonFill.fillAmount = Mathf.Clamp01(Mathf.Max(y, 0) / top);
+            for (int i = 0; i < railZones.Count; i++)
+            {
+                var z = Zones.All[i]; float a = y >= z.y1 ? .95f : y >= z.y0 ? .8f : .32f;
+                var c = z.look.horizon; railZones[i].color = new Color(c.r, c.g, c.b, a);
+            }
+            var bs = Game.I && Game.I.course ? Game.I.course.beacons : null; if (bs == null) return;
+            if (ticksFor != bs.Count)
+            {
+                foreach (var t in railTicks) Destroy(t.gameObject); railTicks.Clear();
+                var rail = altMarker.parent;
+                foreach (var b in bs)
+                {
+                    var t = Img("Beacon " + b.index, rail, Color.white); var r = t.rectTransform; r.anchorMin = r.anchorMax = new Vector2(.5f, 0);
+                    r.sizeDelta = new Vector2(7, 2); r.anchoredPosition = new Vector2(8, Mathf.Clamp01(b.transform.position.y / top) * RailH);
+                    t.transform.SetSiblingIndex(altBest.GetSiblingIndex());
+                    railTicks.Add(t);
+                }
+                ticksFor = bs.Count; litFor = -99;
+            }
+            if (litFor != d.beacon)
+            {
+                litFor = d.beacon;
+                for (int i = 0; i < railTicks.Count; i++) railTicks[i].color = i <= d.beacon ? Ember : Unlit;
+            }
+        }
+        /// For tests: each beacon tick on the rail as lit or not, and whether that matches the save.
+        public string RailReport(out bool matches)
+        {
+            var sb = new System.Text.StringBuilder(); matches = railTicks.Count > 0;
+            for (int i = 0; i < railTicks.Count; i++)
+            {
+                bool lit = railTicks[i].color == Ember; matches &= lit == (i <= Save.Data.beacon);
+                sb.Append(lit ? '●' : '○');
+            }
+            return sb.ToString();
         }
 
         IEnumerator CardRoutine(Zone z)
         {
-            cardName.text = z.name; cardSub.text = z.subtitle; cardAlt.text = $"{Roman(z.index + 1)}   ·   {z.y0:0} m";
+            cardName.text = z.name; cardSub.text = z.subtitle; cardAlt.text = $"{Roman(z.index + 1)}    ·    {z.y0:0} m";
             cardDelta.text = "";
             if (Save.Data.settings.showTimer == 2 && z.index > 0 && z.index < Splits.Count - 1)
             {
@@ -218,12 +296,25 @@ namespace MW
                 if (gold) body += "   ·   your fastest " + Zones.All[z.index - 1].name;
                 cardDelta.text = $"{Precise(Save.Data.splits[z.index])}    <color={DeltaColour(delta, has, gold)}>{body}</color>";
             }
+            float gap = cardAlt.preferredWidth / 2 + 28;
             yield return new WaitForSecondsRealtime(.4f);
-            for (float t = 0; t < 1; t += Time.unscaledDeltaTime) { card.alpha = t; yield return null; }
-            card.alpha = 1; yield return new WaitForSecondsRealtime(3.2f);
-            for (float t = 1; t > 0; t -= Time.unscaledDeltaTime * .7f) { card.alpha = t; yield return null; }
+            // in: rises 28 and opens up (the name settles from a little wider, the rules draw out)
+            for (float t = 0; t < .6f; t += Time.unscaledDeltaTime) { CardPose(Mathf.Clamp01(t / .6f), gap, 0); yield return null; }
+            CardPose(1, gap, 0); yield return new WaitForSecondsRealtime(3.2f);
+            for (float t = 0; t < .8f; t += Time.unscaledDeltaTime) { CardPose(1, gap, t / .8f); yield return null; }
             card.alpha = 0;
         }
+        void CardPose(float tin, float gap, float tout)
+        {
+            float e = 1 - Mathf.Pow(1 - tin, 3), o = tout * tout;
+            card.alpha = e * (1 - o);
+            cardRect.anchoredPosition = CardHome + new Vector2(0, -28 * (1 - e) + 14 * o);
+            cardName.rectTransform.localScale = new Vector3(1 + .09f * (1 - e), 1, 1);
+            float w = 40 + 150 * e;
+            ruleL.sizeDelta = ruleR.sizeDelta = new Vector2(w, 2);
+            ruleL.anchoredPosition = new Vector2(-gap - w / 2, 92); ruleR.anchoredPosition = new Vector2(gap + w / 2, 92);
+        }
+        static readonly Vector2 CardHome = new Vector2(0, 200);
 
         IEnumerator Roll(RectTransform r)
         {
@@ -237,45 +328,98 @@ namespace MW
         {
             page = p; pageFrame = Time.frameCount;
             foreach (var kv in pages) kv.Value.SetActive(kv.Key == p);
+            foreach (var kv in backs) kv.Value.SetActive(kv.Key == p);
             hud.SetActive(p == "hud");
             if (p == "" || p == "hud") EventSystem.current?.SetSelectedGameObject(null);
+            bulletShown = false;
         }
-        GameObject Page(string name, bool dark)
+        enum Back { None, Left, Full }
+        /// A page: its content in the centred column, and a full-screen backdrop behind it. Left: a dark panel fading out
+        /// to the right over a light dim, so menus on the left read over any scenery. Full: an even dim, for centred pages.
+        GameObject Page(string name, Back back)
         {
-            var g = Rect(name, safe, Vector2.zero, Vector2.one).gameObject;
-            if (dark) { var bg = Img("Back", g.transform, new Color(.02f, .025f, .05f, .7f)); Fill(bg.rectTransform); bg.transform.SetParent(root, false); bg.transform.SetParent(g.transform, true); Fill(bg.rectTransform, -200, -200); }
-            pages[name] = g; return g;
+            var g = Rect(name, column, Vector2.zero, Vector2.one).gameObject; pages[name] = g;
+            var b = Rect(name + " back", backRoot, Vector2.zero, Vector2.one).gameObject; backs[name] = b;
+            if (back == Back.Left)
+            {
+                var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .35f)); Fill(dim.rectTransform);
+                var panel = Img("Panel", b.transform, new Color(.012f, .018f, .04f, .88f)); panel.sprite = Art.FadeRight; panel.rectTransform.anchorMax = new Vector2(.66f, 1);
+            }
+            else if (back == Back.Full) { var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .74f)); Fill(dim.rectTransform); }
+            return g;
+        }
+
+        /// The flame and the name, as one piece: used on the title and the loading screen.
+        RectTransform Lockup(Transform parent, int size, bool centred, bool underline = true)
+        {
+            var r = Rect("Logo", parent, new Vector2(.5f, .5f), new Vector2(.5f, .5f));
+            var word = Label(r, "Moonwick", serif, size, Cream, TextAnchor.MiddleLeft); word.name = "Wordmark";
+            float ww = word.preferredWidth, fh = size * .72f, fw = fh * .75f, gap = size * .16f, total = fw + gap + ww;
+            r.sizeDelta = new Vector2(total, size * 1.3f); r.pivot = centred ? new Vector2(.5f, .5f) : new Vector2(0, .5f);
+            var glow = Img("Flame glow", r, new Color(1, .5f, .18f, .2f)); glow.sprite = soft; Anchor(glow.rectTransform, new Vector2(0, .5f), new Vector2(fw / 2, size * .02f), new Vector2(fh * 2.4f, fh * 2.4f));
+            var flame = Img("Flame", r, Ember); flame.sprite = Art.Flame; Anchor(flame.rectTransform, new Vector2(0, .5f), new Vector2(fw / 2, size * .05f), new Vector2(fw, fh));
+            Anchor(word.rectTransform, new Vector2(0, .5f), new Vector2(fw + gap, 0), new Vector2(ww + 10, size * 1.3f), new Vector2(0, .5f));
+            word.transform.SetAsLastSibling(); Art.Lift(word, .7f, .55f).pad = new Vector2(size * .7f, size * .4f);   // a broad scrim: beams and the vortex pass behind it
+            if (!underline) return r;
+            // the ember underline, burning out to the right, with a soft glow under it
+            var ug = Img("Underline glow", r, new Color(1, .55f, .2f, .32f)); ug.sprite = Art.Burn; Anchor(ug.rectTransform, new Vector2(0, .5f), new Vector2(fw + gap, -size * .44f), new Vector2(ww * .95f, 16), new Vector2(0, .5f));
+            var ul = Img("Underline", r, Ember); ul.sprite = Art.Burn; Anchor(ul.rectTransform, new Vector2(0, .5f), new Vector2(fw + gap, -size * .44f), new Vector2(ww * .95f, 3), new Vector2(0, .5f));
+            return r;
         }
 
         void BuildLoading()
         {
-            var p = Page("loading", false);
-            var bg = Img("Back", p.transform, Night); Fill(bg.rectTransform, -200, -200);
-            var t = Label(p.transform, "Moonwick", serif, 120, Cream, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 70), new Vector2(1200, 170));
-            var barBack = Img("Bar", p.transform, new Color(1, 1, 1, .1f)); Anchor(barBack.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -60), new Vector2(520, 6));
+            var p = Page("loading", Back.None);
+            var bg = Img("Back", backs["loading"].transform, Night); Fill(bg.rectTransform);
+            var logo = Lockup(p.transform, 120, true, false); logo.anchoredPosition = new Vector2(0, 110);
+            var barBack = Img("Bar", p.transform, new Color(1, 1, 1, .1f)); Anchor(barBack.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -20), new Vector2(520, 4));
             loadBar = Img("Fill", barBack.transform, Ember); Fill(loadBar.rectTransform); loadBar.type = Image.Type.Filled; loadBar.fillMethod = Image.FillMethod.Horizontal; loadBar.fillAmount = 0; loadBar.sprite = null;
-            loadStatus = Label(p.transform, "Stacking the world…", sans, 26, Dim, TextAnchor.MiddleCenter); Anchor(loadStatus.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -105), new Vector2(1000, 40));
+            loadStatus = Label(p.transform, "Stacking the world…", sans, 26, Dim, TextAnchor.MiddleCenter); Anchor(loadStatus.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -62), new Vector2(1000, 40));
+            // something the Keeper said, changing every few seconds
+            var q = Rect("Quote", p.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); q.sizeDelta = new Vector2(1400, 160); q.anchoredPosition = new Vector2(0, 200);
+            quoteGroup = q.gameObject.AddComponent<CanvasGroup>(); quoteGroup.alpha = 0;
+            quote = Label(q, "", serif, 36, new Color(Cream.r, Cream.g, Cream.b, .86f), TextAnchor.LowerCenter); quote.name = "Words"; Anchor(quote.rectTransform, new Vector2(.5f, 1), new Vector2(0, -10), new Vector2(1300, 100), new Vector2(.5f, 1));
+            var who = Label(q, "the Keeper", sans, 22, Ember, TextAnchor.UpperCenter); who.name = "Who"; Anchor(who.rectTransform, new Vector2(.5f, 0), new Vector2(0, 24), new Vector2(600, 34), new Vector2(.5f, 0));
+            var dash = Img("Rule", q, new Color(Ember.r, Ember.g, Ember.b, .6f)); dash.sprite = Art.Rule; Anchor(dash.rectTransform, new Vector2(.5f, 0), new Vector2(0, 66), new Vector2(160, 2));
+        }
+        static readonly string[] Quotes = { "intro_1", "intro_2", "zone_03", "zone_05", "zone_06", "zone_07", "zone_08", "zone_09", "zone_10", "zone_12", "beacon_2", "beacon_4", "fall_m_2", "fall_m_4", "fall_m_5", "fall_m_6", "fall_l_1", "fall_l_2" };
+        Text quote; CanvasGroup quoteGroup; float quoteAt = -99; int quoteIx = -1;
+        void Quote()
+        {
+            float t = Time.unscaledTime - quoteAt;
+            if (quoteIx < 0 || t > 4.2f)
+            {
+                quoteIx = quoteIx < 0 ? (int)(DateTime.Now.Ticks / 10000 % Quotes.Length) : (quoteIx + 7) % Quotes.Length;
+                quote.text = Lines.Text.TryGetValue(Quotes[quoteIx], out var line) ? $"“{line}”" : ""; quoteAt = Time.unscaledTime; t = 0;
+            }
+            quoteGroup.alpha = Mathf.Clamp01(Mathf.Min(t / .5f, (4.2f - t) / .5f));
         }
 
         void BuildTitle()
         {
-            var p = Page("title", false);
-            var shade = Img("Shade", p.transform, new Color(.01f, .02f, .05f, .75f)); shade.sprite = soft; Anchor(shade.rectTransform, new Vector2(0, .5f), new Vector2(420, 20), new Vector2(1900, 1500));
-            var t = Label(p.transform, "Moonwick", serif, 150, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(520, 230), new Vector2(1000, 200), new Vector2(0, .5f));
-            t.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -4);
-            var s = Label(p.transform, "Climb the junk of the world. Light the moon.", sans, 32, Dim, TextAnchor.UpperLeft); Anchor(s.rectTransform, new Vector2(0, .5f), new Vector2(526, 120), new Vector2(1000, 50), new Vector2(0, .5f));
-            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(526, -90), new Vector2(0, .5f));
+            var p = Page("title", Back.None);
+            var bk = backs["title"].transform;
+            var panel = Img("Panel", bk, new Color(.012f, .02f, .045f, .92f)); panel.sprite = Art.FadeRightLong; titlePanel = panel.rectTransform;
+            // the panel follows the column, so the menu sits on dark at every width (FitSafe sizes it)
+            titlePanel.anchorMax = new Vector2(0, 1); titlePanel.pivot = new Vector2(0, .5f); titlePanel.sizeDelta = new Vector2(1400, 0);
+            var foot = Img("Foot", bk, new Color(.012f, .02f, .045f, .78f)); foot.sprite = Art.FadeUp; foot.rectTransform.anchorMax = new Vector2(1, 0); foot.rectTransform.sizeDelta = new Vector2(0, 220); foot.rectTransform.pivot = new Vector2(.5f, 0);
+            var logo = Lockup(p.transform, 150, false); logo.anchorMin = logo.anchorMax = new Vector2(0, .5f); logo.anchoredPosition = new Vector2(176, 250);
+            var s = Label(p.transform, "Climb the junk of the world. Light the moon.", sans, 32, new Color(Cream.r, Cream.g, Cream.b, .84f), TextAnchor.UpperLeft); s.name = "Tagline";
+            Anchor(s.rectTransform, new Vector2(0, .5f), new Vector2(186 + logo.sizeDelta.x - logo.Find("Wordmark").GetComponent<Text>().preferredWidth - 10, 128), new Vector2(1000, 50), new Vector2(0, .5f));
+            Art.Lift(s, .55f, .5f).pad = new Vector2(70, 30);
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(s.rectTransform.anchoredPosition.x - 26, -40), new Vector2(0, .5f));
             Btn(m, "Continue", "Continue the climb", () => Game.I.Begin(false));
             Btn(m, "New", "New climb", () => { if (Save.Data.started) ShowConfirm(); else Game.I.Begin(true); });
             Btn(m, "Settings", "Settings", () => OpenSettings("title"));
             if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer) Btn(m, "Quit", "Quit", Application.Quit);
-            var best = Label(p.transform, "", sans, 24, Dim, TextAnchor.LowerLeft); best.name = "Best"; Anchor(best.rectTransform, new Vector2(0, 0), new Vector2(526, 70), new Vector2(1200, 40), new Vector2(0, 0));
-            var v = Label(p.transform, "v" + Application.version, sans, 20, new Color(1, 1, 1, .3f), TextAnchor.LowerRight); Anchor(v.rectTransform, new Vector2(1, 0), new Vector2(-40, 30), new Vector2(300, 30), new Vector2(1, 0));
+            var best = Label(p.transform, "", sans, 24, new Color(Cream.r, Cream.g, Cream.b, .78f), TextAnchor.LowerLeft); best.name = "Best"; Anchor(best.rectTransform, new Vector2(0, 0), new Vector2(s.rectTransform.anchoredPosition.x, 64), new Vector2(1200, 40), new Vector2(0, 0));
+            Art.Lift(best, .4f, .45f);
+            var v = Label(bk, "v" + Application.version, sans, 20, new Color(1, 1, 1, .32f), TextAnchor.LowerRight); v.name = "Version"; Anchor(v.rectTransform, new Vector2(1, 0), new Vector2(-40, 30), new Vector2(300, 30), new Vector2(1, 0));
         }
 
         void BuildConfirm()
         {
-            var p = Page("confirm", true);
+            var p = Page("confirm", Back.Full);
             var t = Label(p.transform, "Start again from the harbour?", serif, 56, Cream, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 120), new Vector2(1400, 90));
             var s = Label(p.transform, "Your beacons will go out and your embers will be lost.", sans, 28, Dim, TextAnchor.MiddleCenter); Anchor(s.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 55), new Vector2(1400, 50));
             var m = Menu(p.transform, new Vector2(.5f, .5f), new Vector2(0, -60), new Vector2(.5f, .5f), TextAnchor.UpperCenter);
@@ -285,16 +429,20 @@ namespace MW
 
         void BuildPause()
         {
-            var p = Page("pause", true);
-            var t = Label(p.transform, "Paused", serif, 90, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 230), new Vector2(900, 130), new Vector2(0, .5f));
-            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(206, -40), new Vector2(0, .5f));
+            var p = Page("pause", Back.Left);
+            var t = Label(p.transform, "Paused", serif, 90, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 290), new Vector2(900, 130), new Vector2(0, .5f));
+            var m = Menu(p.transform, new Vector2(0, .5f), new Vector2(206, 40), new Vector2(0, .5f));
             Btn(m, "Resume", "Keep climbing", () => Game.I.Pause(false));
             Btn(m, "Recall", "Recall to beacon", () => { Game.I.Pause(false); Game.I.Recall(); });
             Btn(m, "Settings", "Settings", () => OpenSettings("pause"));
             Btn(m, "Stats", "Your climb", () => ShowStats("pause"));
             Btn(m, "Title", "Save and go to title", () => Game.I.SaveAndQuit(false));
             if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer) Btn(m, "Quit", "Save and quit", () => Game.I.SaveAndQuit(true));
+            pauseFoot = GlyphLine.Make(p.transform, sans, 24, Dim); pauseFoot.name = "Foot";
+            var pr = (RectTransform)pauseFoot.transform; pr.anchorMin = pr.anchorMax = Vector2.zero; pr.pivot = Vector2.zero; pr.anchoredPosition = new Vector2(206, 48);
         }
+        GlyphLine pauseFoot;
+        string PauseFoot() => In.Last == Device.Touch ? "" : $"{In.Glyph("confirm")} select        {In.Glyph("back")} keep climbing";
 
         public void OpenSettings(string from)
         {
@@ -306,7 +454,7 @@ namespace MW
         // ---------------------------------------------------------------- settings, in tabs
         static readonly string[] TabNames = { "Sound", "Controls", "Display", "Assist" };
         readonly List<GameObject> tabMenus = new List<GameObject>(); readonly List<Text> tabLabels = new List<Text>();
-        RectTransform tabLine; int tab; Text settingsFoot, assistedNote; Device footFor = (Device)(-1);
+        RectTransform tabLine; int tab; GlyphLine settingsFoot; Text assistedNote; Device footFor = (Device)(-1);
         float SubScale => Save.Data.settings.subSize switch { 1 => 1.25f, 2 => 1.5f, _ => 1f };
         static bool Desktop => !Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer;
 
@@ -327,11 +475,11 @@ namespace MW
             foreach (var r in pages["settings"].GetComponentsInChildren<Row>(true)) r.Refresh();
             if (assistedNote) assistedNote.text = Save.Data.assisted ? "<color=#FFB45A>This climb is marked assisted.</color> A new climb starts clean if every assist is off." : "Any assist marks this climb as assisted, and its time is kept apart from your best.";
         }
-        string Foot() => In.Last == Device.Pad ? "LB  RB   switch tabs        B   back" : In.Last == Device.Touch ? "Tap a heading to switch tabs" : "Q  E   switch tabs        Esc   back";
+        string Foot() => In.Last == Device.Touch ? "Tap a heading to switch tabs" : $"{In.Glyph("tabs")} switch tabs        {In.Glyph("back")} back";
 
         void BuildSettings()
         {
-            var p = Page("settings", true);
+            var p = Page("settings", Back.Left);
             var t = Label(p.transform, "Settings", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 390), new Vector2(900, 120), new Vector2(0, .5f));
             // the tab headings, each one a tap target
             var head = Rect("Tabs", p.transform, new Vector2(0, .5f), new Vector2(0, .5f)); head.pivot = new Vector2(0, .5f); head.anchoredPosition = new Vector2(206, 300); head.sizeDelta = new Vector2(1000, 60);
@@ -346,7 +494,8 @@ namespace MW
                 tabLabels.Add(l);
             }
             tabLine = Img("Underline", head, Ember).rectTransform; tabLine.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-            settingsFoot = Label(p.transform, "", sans, 24, Dim, TextAnchor.LowerLeft); settingsFoot.name = "Foot"; Anchor(settingsFoot.rectTransform, new Vector2(0, 0), new Vector2(206, 48), new Vector2(1200, 36), new Vector2(0, 0));
+            settingsFoot = GlyphLine.Make(p.transform, sans, 24, Dim); settingsFoot.name = "Foot";
+            var fr = (RectTransform)settingsFoot.transform; fr.anchorMin = fr.anchorMax = Vector2.zero; fr.pivot = Vector2.zero; fr.anchoredPosition = new Vector2(206, 48);
 
             Func<float, string> pct = v => Mathf.RoundToInt(v * 100) + "%";
             Func<int, string> onOff = v => v == 1 ? "On" : "Off";
@@ -439,7 +588,7 @@ namespace MW
         Text[] splitCols;
         void BuildStats()
         {
-            var p = Page("stats", true);
+            var p = Page("stats", Back.Left);
             var t = Label(p.transform, "Your climb", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 330), new Vector2(900, 120), new Vector2(0, .5f));
             var names = Label(p.transform, "", sans, 30, Dim, TextAnchor.UpperLeft); names.name = "Names"; names.lineSpacing = 1.3f;
             Anchor(names.rectTransform, new Vector2(0, .5f), new Vector2(206, 240), new Vector2(300, 540), new Vector2(0, 1));
@@ -486,19 +635,20 @@ namespace MW
 
         void BuildError()
         {
-            var p = Page("error", false);
-            var bg = Img("Back", p.transform, Night); Fill(bg.rectTransform, -200, -200);
-            var t = Label(p.transform, "Moonwick", serif, 90, Dim, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 200), new Vector2(1200, 130));
+            // the loading screen's look, since that's what it replaces: night behind, the lockup without its underline
+            var p = Page("error", Back.None);
+            var bg = Img("Back", backs["error"].transform, Night); Fill(bg.rectTransform);
+            var logo = Lockup(p.transform, 100, true, false); logo.anchoredPosition = new Vector2(0, 220);
             var m = Label(p.transform, "", serif, 56, Cream, TextAnchor.MiddleCenter); m.name = "Message"; Anchor(m.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 70), new Vector2(1400, 90));
-            var log = Label(p.transform, "", sans, 24, Dim, TextAnchor.UpperCenter); log.name = "Log"; Anchor(log.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -10), new Vector2(1400, 80), new Vector2(.5f, 1));
+            var log = Label(p.transform, "", sans, 24, Dim, TextAnchor.UpperCenter); log.name = "Log"; log.horizontalOverflow = HorizontalWrapMode.Wrap; Anchor(log.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -10), new Vector2(1400, 80), new Vector2(.5f, 1));
             var menu = Menu(p.transform, new Vector2(.5f, .5f), new Vector2(0, -130), new Vector2(.5f, .5f), TextAnchor.UpperCenter);
             Btn(menu, "Quit", "Quit", Application.Quit);
         }
 
         void BuildCredits()
         {
-            var p = Page("credits", false);
-            var bg = Img("Back", p.transform, new Color(0, 0, 0, .55f)); Fill(bg.rectTransform, -200, -200);
+            var p = Page("credits", Back.None);
+            var bg = Img("Back", backs["credits"].transform, new Color(0, 0, 0, .55f)); Fill(bg.rectTransform);
             var mask = Rect("Mask", p.transform, new Vector2(.75f, 0), new Vector2(.75f, 1)); mask.sizeDelta = new Vector2(820, 0); mask.gameObject.AddComponent<RectMask2D>();
             var roll = Label(mask, CreditsText, sans, 30, Cream, TextAnchor.UpperCenter); roll.name = "Roll"; roll.lineSpacing = 1.2f; roll.supportRichText = true;
             var rr = roll.rectTransform; rr.anchorMin = rr.anchorMax = new Vector2(.5f, 0); rr.pivot = new Vector2(.5f, 1); rr.sizeDelta = new Vector2(820, 3000);
@@ -516,58 +666,83 @@ namespace MW
             "With thanks to every rowboat, teacup, kite, bell,\nbook, drum, toadstool, anvil, icicle and moth\nthat agreed to be stood on.\n\n\n" +
             "<i>The lighthouse keeps.</i>";
 
+        RectTransform emberIcon; Image emberGlow; int lastEmbers = -1; float emberPulse = 1;
         void BuildHud()
         {
             hud = Rect("HUD", safe, Vector2.zero, Vector2.one).gameObject;
-            // altitude rail, left
-            var rail = Img("Rail", hud.transform, new Color(1, 1, 1, .18f)); Anchor(rail.rectTransform, new Vector2(0, .5f), new Vector2(64, 0), new Vector2(3, 460));
+            // altitude rail, left: a 6 px column in each zone's horizon colour, beacon ticks, your best, the moon on top
+            var rail = Rect("Rail", hud.transform, new Vector2(0, .5f), new Vector2(0, .5f)); rail.anchoredPosition = new Vector2(64, 0); rail.sizeDelta = new Vector2(6, RailH);
+            var under = Img("Underlay", rail, new Color(.01f, .015f, .03f, .32f)); under.sprite = soft; Anchor(under.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 12), new Vector2(90, RailH + 150));
+            var back = Img("Back", rail, new Color(0, 0, 0, .35f)); Fill(back.rectTransform, -1.5f, -1.5f);
             float top = Zones.All[^1].y1;
             foreach (var z in Zones.All)
             {
-                var tick = Img("Tick", rail.transform, new Color(1, 1, 1, .35f)); var tr = tick.rectTransform; tr.anchorMin = tr.anchorMax = new Vector2(.5f, 0); tr.sizeDelta = new Vector2(12, 2); tr.anchoredPosition = new Vector2(0, z.y0 / top * 460);
+                var seg = Img("Zone " + (z.index + 1), rail, z.look.horizon); var r = seg.rectTransform;
+                r.anchorMin = new Vector2(0, z.y0 / top); r.anchorMax = new Vector2(1, z.y1 / top); r.offsetMin = new Vector2(0, 1); r.offsetMax = new Vector2(0, -1);
+                railZones.Add(seg);
             }
-            var moon = Img("Moon", rail.transform, new Color(1, .93f, .78f, .8f)); moon.sprite = dot; var mr = moon.rectTransform; mr.anchorMin = mr.anchorMax = new Vector2(.5f, 1); mr.sizeDelta = new Vector2(16, 16); mr.anchoredPosition = new Vector2(0, 14);
-            var best = Img("Best", rail.transform, Dim); altBest = best.rectTransform; altBest.anchorMin = altBest.anchorMax = new Vector2(.5f, 0); altBest.sizeDelta = new Vector2(18, 2);
-            var mark = Rect("Marker", rail.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); altMarker = mark; mark.sizeDelta = new Vector2(14, 14);
+            var moonBack = Img("Moon", rail, new Color(1, .93f, .78f, .22f)); moonBack.sprite = Art.Moon; Anchor(moonBack.rectTransform, new Vector2(.5f, 1), new Vector2(0, 26), new Vector2(30, 30));
+            moonFill = Img("Fill", moonBack.transform, new Color(1, .93f, .76f, .95f)); moonFill.sprite = Art.Moon; Fill(moonFill.rectTransform);
+            moonFill.type = Image.Type.Filled; moonFill.fillMethod = Image.FillMethod.Vertical; moonFill.fillOrigin = (int)Image.OriginVertical.Bottom;
+            var best = Img("Best", rail, new Color(Cream.r, Cream.g, Cream.b, .9f)); altBest = best.rectTransform; altBest.anchorMin = altBest.anchorMax = new Vector2(.5f, 0); altBest.sizeDelta = new Vector2(22, 2);
+            var bl = Label(best.transform, "best", sans, 17, Dim, TextAnchor.MiddleRight); bl.name = "Best"; Anchor(bl.rectTransform, new Vector2(0, .5f), new Vector2(-6, 0), new Vector2(60, 24), new Vector2(1, .5f));
+            bl.gameObject.SetActive(false);
+            var mark = Rect("Marker", rail, new Vector2(.5f, 0), new Vector2(.5f, 0)); altMarker = mark; mark.sizeDelta = new Vector2(14, 14);
+            var glow = Img("Glow", mark, new Color(1, .6f, .25f, .4f)); glow.sprite = soft; Anchor(glow.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(54, 54));
             var md = Img("Dot", mark, Ember); md.sprite = dot; Fill(md.rectTransform);
-            var glow = Img("Glow", mark, new Color(1, .6f, .25f, .35f)); glow.sprite = soft; Anchor(glow.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(50, 50));
-            alt = Label(mark, "0 m", sans, 26, Cream, TextAnchor.MiddleLeft); Anchor(alt.rectTransform, new Vector2(.5f, .5f), new Vector2(22, 0), new Vector2(200, 36), new Vector2(0, .5f));
-            alt.gameObject.AddComponent<Shadow>();
-            // embers and heat, top left
-            var e = Img("Ember", hud.transform, Ember); e.sprite = dot; Anchor(e.rectTransform, new Vector2(0, 1), new Vector2(60, -60), new Vector2(22, 22));
-            var eg = Img("Glow", e.transform, new Color(1, .55f, .2f, .5f)); eg.sprite = soft; Anchor(eg.rectTransform, new Vector2(.5f, .5f), Vector2.zero, new Vector2(70, 70)); eg.transform.SetAsFirstSibling();
-            embers = Label(hud.transform, "× 3", sans, 34, Cream, TextAnchor.MiddleLeft); Anchor(embers.rectTransform, new Vector2(0, 1), new Vector2(84, -60), new Vector2(200, 44), new Vector2(0, .5f));
-            embers.gameObject.AddComponent<Shadow>();
-            var heat = Rect("Heat", hud.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); heat.anchoredPosition = new Vector2(0, 190); heat.sizeDelta = new Vector2(160, 6); heatRect = heat;
+            alt = Label(mark, "0 m", sans, 26, Cream, TextAnchor.MiddleLeft); Anchor(alt.rectTransform, new Vector2(.5f, .5f), new Vector2(24, 0), new Vector2(200, 36), new Vector2(0, .5f));
+            Art.Lift(alt, .3f);
+            // embers and heat, top left: the ember itself, rendered from its model at boot
+            var e = Img("Ember", hud.transform, Color.white); e.sprite = Art.Ember(dot); if (e.sprite == dot) e.color = Ember;
+            Anchor(e.rectTransform, new Vector2(0, 1), new Vector2(64, -62), new Vector2(46, 46)); emberIcon = e.rectTransform; e.preserveAspect = true;
+            emberGlow = Img("Glow", hud.transform, new Color(1, .55f, .2f, .45f)); emberGlow.sprite = soft; Anchor(emberGlow.rectTransform, new Vector2(0, 1), new Vector2(64, -62), new Vector2(96, 96)); emberGlow.transform.SetSiblingIndex(e.transform.GetSiblingIndex());
+            embers = Label(hud.transform, "× 3", sans, 34, Cream, TextAnchor.MiddleLeft); embers.name = "Embers"; Anchor(embers.rectTransform, new Vector2(0, 1), new Vector2(98, -62), new Vector2(200, 44), new Vector2(0, .5f));
+            Art.Lift(embers, .3f);
+            var heat = Rect("Heat", hud.transform, new Vector2(.5f, 0), new Vector2(.5f, 0)); heat.anchoredPosition = new Vector2(0, 250); heat.sizeDelta = new Vector2(160, 6); heatRect = heat;
             heatGroup = heat.gameObject.AddComponent<CanvasGroup>(); heatGroup.alpha = 0;
-            var hb = Img("Back", heat, new Color(0, 0, 0, .4f)); Fill(hb.rectTransform, -2, -2);
+            var hu = Img("Underlay", heat, new Color(.01f, .015f, .03f, .3f)); hu.sprite = soft; Fill(hu.rectTransform, -40, -26);
+            var hb = Img("Back", heat, new Color(0, 0, 0, .45f)); Fill(hb.rectTransform, -2, -2);
             heatFill = Img("Fill", heat, Ember); Fill(heatFill.rectTransform); heatFill.sprite = null; heatFill.type = Image.Type.Filled; heatFill.fillMethod = Image.FillMethod.Horizontal; heatFill.fillOrigin = 0;
             timer = Label(hud.transform, "", sans, 30, Cream, TextAnchor.MiddleRight); timer.name = "Timer"; Anchor(timer.rectTransform, new Vector2(1, 1), new Vector2(-50, -56), new Vector2(340, 44), new Vector2(1, .5f));
-            timer.gameObject.AddComponent<Shadow>();
+            Art.Lift(timer, .3f);
             timerTag = Label(hud.transform, "ASSISTED", sans, 19, Ember, TextAnchor.MiddleRight); timerTag.name = "Assisted"; Anchor(timerTag.rectTransform, new Vector2(1, 1), new Vector2(-50, -88), new Vector2(340, 26), new Vector2(1, .5f));
+            Art.Lift(timerTag, 0);
             splitText = Label(hud.transform, "", sans, 24, Dim, TextAnchor.MiddleRight); splitText.name = "Split"; Anchor(splitText.rectTransform, new Vector2(1, 1), new Vector2(-50, -118), new Vector2(560, 32), new Vector2(1, .5f));
-            splitGroup = splitText.gameObject.AddComponent<CanvasGroup>(); splitGroup.alpha = 0;
-            hint = Label(hud.transform, "", sans, 28, Cream, TextAnchor.MiddleCenter); Anchor(hint.rectTransform, new Vector2(.5f, 0), new Vector2(0, 230), new Vector2(1600, 44));
-            hint.gameObject.AddComponent<Shadow>(); hintGroup = hint.gameObject.AddComponent<CanvasGroup>(); hintGroup.alpha = 0;
+            splitGroup = splitText.gameObject.AddComponent<CanvasGroup>(); splitGroup.alpha = 0; Art.Lift(splitText, 0);
+            // hints: the top-centre lane, under the toasts
+            hint = GlyphLine.Make(hud.transform, sans, 28, Cream); hint.name = "Hint";
+            var hr = (RectTransform)hint.transform; hr.anchorMin = hr.anchorMax = new Vector2(.5f, 1); hr.pivot = new Vector2(.5f, .5f); hr.anchoredPosition = new Vector2(0, -158);
+            hintGroup = hint.gameObject.AddComponent<CanvasGroup>(); hintGroup.alpha = 0; hintGroup.blocksRaycasts = false;
+            var hu2 = Img("Hint underlay", hud.transform, new Color(.01f, .015f, .03f, .38f)); hu2.sprite = soft; hu2.transform.SetSiblingIndex(hint.transform.GetSiblingIndex());
+            Anchor(hu2.rectTransform, new Vector2(.5f, 1), new Vector2(0, -158), new Vector2(1200, 110)); hintUnder = hu2;
         }
+        Image hintUnder;
 
         void BuildCard()
         {
-            var c = Rect("Zone card", safe, new Vector2(.5f, .5f), new Vector2(.5f, .5f)); c.anchoredPosition = new Vector2(0, 250); c.sizeDelta = new Vector2(1400, 260);
+            // the zone card: upper third, between the hint lane and the middle of the screen
+            var c = Rect("Zone card", safe, new Vector2(.5f, .5f), new Vector2(.5f, .5f)); cardRect = c; c.anchoredPosition = CardHome; c.sizeDelta = new Vector2(1400, 270);
             card = c.gameObject.AddComponent<CanvasGroup>(); card.alpha = 0; card.blocksRaycasts = false;
-            var sh = Img("Shade", c, new Color(0, 0, 0, .35f)); sh.sprite = soft; Fill(sh.rectTransform, -60, -10);
-            cardAlt = Label(c, "", sans, 26, Ember, TextAnchor.MiddleCenter); Anchor(cardAlt.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 80), new Vector2(1200, 40));
-            cardName = Label(c, "", serif, 96, Cream, TextAnchor.MiddleCenter); Anchor(cardName.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 6), new Vector2(1400, 130));
-            cardName.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, -3);
-            cardSub = Label(c, "", sans, 32, Dim, TextAnchor.MiddleCenter); Anchor(cardSub.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -74), new Vector2(1400, 50));
-            cardDelta = Label(c, "", sans, 26, Cream, TextAnchor.MiddleCenter); Anchor(cardDelta.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -122), new Vector2(1400, 40));
+            var sh = Img("Shade", c, new Color(.01f, .015f, .03f, .42f)); sh.sprite = soft; Fill(sh.rectTransform, -90, -30);
+            cardAlt = Label(c, "", sans, 25, Ember, TextAnchor.MiddleCenter); cardAlt.name = "Number"; Anchor(cardAlt.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 92), new Vector2(600, 40));
+            ruleL = Img("Rule left", c, new Color(Ember.r, Ember.g, Ember.b, .75f)).rectTransform; ruleL.GetComponent<Image>().sprite = Art.Burn; ruleL.anchorMin = ruleL.anchorMax = new Vector2(.5f, .5f); ruleL.localScale = new Vector3(-1, 1, 1);
+            ruleR = Img("Rule right", c, new Color(Ember.r, Ember.g, Ember.b, .75f)).rectTransform; ruleR.GetComponent<Image>().sprite = Art.Burn; ruleR.anchorMin = ruleR.anchorMax = new Vector2(.5f, .5f);
+            cardName = Label(c, "", serif, 96, Cream, TextAnchor.MiddleCenter); cardName.name = "Name"; Anchor(cardName.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 14), new Vector2(1400, 130));
+            Art.Lift(cardName, 0, .45f);
+            cardSub = Label(c, "", sans, 32, new Color(Cream.r, Cream.g, Cream.b, .82f), TextAnchor.MiddleCenter); cardSub.name = "Subtitle"; cardSub.fontStyle = FontStyle.Italic; Anchor(cardSub.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -64), new Vector2(1400, 50));
+            Art.Lift(cardSub, 0);
+            cardDelta = Label(c, "", sans, 26, Cream, TextAnchor.MiddleCenter); cardDelta.name = "Delta"; Anchor(cardDelta.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -110), new Vector2(1400, 40));
+            Art.Lift(cardDelta, 0);
         }
 
         void BuildToast()
         {
-            var b = Img("Toast", safe, Ink); b.sprite = round; b.type = Image.Type.Sliced; Anchor(b.rectTransform, new Vector2(.5f, 1), new Vector2(0, -80), new Vector2(420, 60));
+            var b = Img("Toast", safe, Ink); b.sprite = round; b.type = Image.Type.Sliced; Anchor(b.rectTransform, new Vector2(.5f, 1), new Vector2(0, -80), new Vector2(420, 62));
+            toastRect = b.rectTransform;
             toastGroup = b.gameObject.AddComponent<CanvasGroup>(); toastGroup.alpha = 0; toastGroup.blocksRaycasts = false;
-            toast = Label(b.transform, "", sans, 30, Cream, TextAnchor.MiddleCenter); Fill(toast.rectTransform);
+            toastIcon = Img("Icon", b.transform, Ember); toastIcon.sprite = Art.Flame; toastIcon.preserveAspect = true; Anchor(toastIcon.rectTransform, new Vector2(0, .5f), new Vector2(42, 1), new Vector2(26, 34));
+            var ig = Img("Glow", b.transform, new Color(1, .55f, .2f, .35f)); ig.sprite = soft; Anchor(ig.rectTransform, new Vector2(0, .5f), new Vector2(42, 0), new Vector2(70, 70)); ig.transform.SetSiblingIndex(toastIcon.transform.GetSiblingIndex());
+            toast = Label(b.transform, "", sans, 30, Cream, TextAnchor.MiddleLeft); toast.rectTransform.anchorMin = Vector2.zero; toast.rectTransform.anchorMax = Vector2.one; toast.rectTransform.offsetMin = new Vector2(74, 0); toast.rectTransform.offsetMax = new Vector2(-30, 0);
         }
 
         // ---------------------------------------------------------------- touch
@@ -576,6 +751,7 @@ namespace MW
         int moveId = -1, lookId = -1, jumpId = -1; Vector2 moveOrigin;
         static readonly HashSet<int> seen = new HashSet<int>();
         public static bool TouchUi => Application.isMobilePlatform || Args.Has("-mw-touch");
+        bool touchForShot;
         static readonly float[] TouchSizes = { .85f, 1, 1.2f }, TouchAlphas = { .6f, 1, 1.5f };
         float touchK = 1, touchA = 1;
         Vector2 StickHome => new Vector2(260, 250) * touchK;
@@ -655,19 +831,45 @@ namespace MW
         /// Screenshots lay the UI out for their own size; 0 x 0 goes back to the real screen. SafeInsets (left, right,
         /// bottom, top, in pixels) pretend to be a phone's notch and home bar while a shot is laid out.
         public static Vector4 SafeInsets;
+        /// Tests: a safe area (in pixels) to use instead of the screen's, as on a phone with a notch.
+        public static UnityEngine.Rect? SafeOverride;
         Vector2Int fitSize;
         public int W => fitSize.x > 0 ? fitSize.x : Screen.width;
         public int H => fitSize.x > 0 ? fitSize.y : Screen.height;
         public void Fit(int w, int h) { fitSize = new Vector2Int(w, h); FitSafe(); }
+        /// The canvas is never narrower than 1920 or shorter than 1080: screens squarer than 16:9 (4:3, 16:10, iPads)
+        /// size the UI by their width, wider ones (21:9, phones) by their height, with the menus kept in a 1920 column.
+        void Shape()
+        {
+            if (!scaler || W <= 0 || H <= 0) return;
+            scaler.matchWidthOrHeight = W / (float)H < 16f / 9f - .001f ? 0 : 1;
+        }
+        RectTransform titlePanel;
         void FitSafe()
         {
             if (W <= 0 || H <= 0) return;
-            var s = fitSize.x > 0 ? new UnityEngine.Rect(SafeInsets.x, SafeInsets.z, W - SafeInsets.x - SafeInsets.y, H - SafeInsets.z - SafeInsets.w) : Screen.safeArea;
+            Shape();
+            var s = SafeOverride ?? (fitSize.x > 0 ? new UnityEngine.Rect(SafeInsets.x, SafeInsets.z, W - SafeInsets.x - SafeInsets.y, H - SafeInsets.z - SafeInsets.w) : Screen.safeArea);
             safe.anchorMin = new Vector2(s.xMin / W, s.yMin / H);
             safe.anchorMax = new Vector2(s.xMax / W, s.yMax / H);
+            // the canvas size follows the scaler on the next canvas update; work it out here so the column is right now
+            float k = scaler ? Mathf.Pow(W / 1920f, 1 - scaler.matchWidthOrHeight) * Mathf.Pow(H / 1080f, scaler.matchWidthOrHeight) : 1;
+            float safeW = s.width / Mathf.Max(.0001f, k);
+            if (column) column.sizeDelta = new Vector2(Mathf.Min(1920, safeW), 0);
+            if (titlePanel) titlePanel.sizeDelta = new Vector2(s.xMin / Mathf.Max(.0001f, k) + (safeW - Mathf.Min(1920, safeW)) / 2 + 1400, 0);
         }
-        Rect lastSafe;
-        void LateUpdate() { if (fitSize.x == 0 && Screen.safeArea != lastSafe) { lastSafe = Screen.safeArea; FitSafe(); } }
+        Rect lastSafe; Vector2Int lastScreen;
+        void LateUpdate()
+        {
+            if (fitSize.x == 0 && (Screen.safeArea != lastSafe || lastScreen.x != Screen.width || lastScreen.y != Screen.height))
+            { lastSafe = Screen.safeArea; lastScreen = new Vector2Int(Screen.width, Screen.height); FitSafe(); }
+            if (touch)
+            {
+                // the pause button takes the top-right corner on touch screens; the clock moves in beside it
+                float x = touch.activeSelf ? -170 : -50;
+                timer.rectTransform.anchoredPosition = new Vector2(x, -56); timerTag.rectTransform.anchoredPosition = new Vector2(x, -88); splitText.rectTransform.anchoredPosition = new Vector2(x, -118);
+            }
+        }
 
         static RectTransform Rect(string name, Transform parent, Vector2 min, Vector2 max)
         {
@@ -703,6 +905,7 @@ namespace MW
             var le = bg.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = 64; le.preferredWidth = 620;
             var t = Label(bg.transform, label, sans, 36, Cream, TextAnchor.MiddleLeft); Fill(t.rectTransform, 26, 0);
             var b = bg.gameObject.AddComponent<Button>(); Tint(b, bg);
+            var pk = bg.gameObject.AddComponent<Pick>(); pk.label = t; pk.band = bg;
             b.onClick.AddListener(() => { Sfx.Ui("ui_select"); click(); });
             return b;
         }
@@ -713,14 +916,38 @@ namespace MW
             var t = Label(bg.transform, label, sans, 32, Cream, TextAnchor.MiddleLeft); Fill(t.rectTransform, 26, 0);
             var v = Label(bg.transform, "", sans, 32, Ember, TextAnchor.MiddleRight); Fill(v.rectTransform, 26, 0);
             var r = bg.gameObject.AddComponent<Row>(); r.get = get; r.step = i => { step(i); Game.I?.ApplySettings(); Save.Write(); RefreshSettings(); }; r.value = v; Tint(r, bg);
+            var pk = bg.gameObject.AddComponent<Pick>(); pk.label = t; pk.band = bg; pk.row = true;
             return r;
         }
         static void Tint(Selectable s, Image bg)
         {
-            s.targetGraphic = bg; s.transition = Selectable.Transition.ColorTint;
-            var c = s.colors; c.normalColor = new Color(1, 1, 1, 0); c.highlightedColor = new Color(1, .7f, .35f, .22f); c.selectedColor = new Color(1, .7f, .35f, .3f);
-            c.pressedColor = new Color(1, .7f, .35f, .5f); c.colorMultiplier = 1; c.fadeDuration = .08f; s.colors = c;
+            // Pick draws the selection (a brighter label and the ember bullet); the background is only a faint band
+            s.targetGraphic = bg; s.transition = Selectable.Transition.None; bg.color = new Color(1, .78f, .5f, 0);
         }
+
+        /// Slides the ember bullet to the left of the selected menu item.
+        Vector2 bulletVel;
+        void Bullet()
+        {
+            var es = EventSystem.current; var sel = es ? es.currentSelectedGameObject : null;
+            bool show = sel && sel.activeInHierarchy && page != "" && page != "hud" && page != "loading" && In.Last != Device.Touch && sel.GetComponent<Pick>();
+            if (show)
+            {
+                var r = (RectTransform)sel.transform; var c = new Vector3[4]; r.GetWorldCorners(c);
+                Vector2 target = (Vector2)root.InverseTransformPoint((c[0] + c[1]) / 2) + new Vector2(14, 0);
+                if (!bulletShown || bulletGroup.alpha < .05f) { bullet.anchoredPosition = target; bulletVel = Vector2.zero; bulletShown = true; }
+                else bullet.anchoredPosition = Vector2.SmoothDamp(bullet.anchoredPosition, target, ref bulletVel, .06f, Mathf.Infinity, Time.unscaledDeltaTime);
+            }
+            bulletGroup.alpha = Mathf.MoveTowards(bulletGroup.alpha, show ? 1 : 0, Time.unscaledDeltaTime * 8);
+        }
+        /// For shots: put the bullet where it belongs right away.
+        public void SnapBullet()
+        {
+            if (pages.TryGetValue(page, out var pg)) foreach (var pk in pg.GetComponentsInChildren<Pick>()) pk.Snap();
+            Canvas.ForceUpdateCanvases();
+            bulletShown = false; Bullet(); bulletGroup.alpha = bulletShown ? 1 : 0;
+        }
+
         static GameObject FirstSelectable(GameObject p) { foreach (var s in p.GetComponentsInChildren<Selectable>()) if (s.gameObject.activeInHierarchy && s.navigation.mode != Navigation.Mode.None) return s.gameObject; return null; }
         void Select(GameObject g) { if (EventSystem.current) { EventSystem.current.SetSelectedGameObject(null); EventSystem.current.SetSelectedGameObject(g); } lastSelected = g; }
 
@@ -797,7 +1024,7 @@ namespace MW
                     t.rectTransform.GetWorldCorners(corners);
                     Vector2 a = rootT.InverseTransformPoint(corners[0]), b = rootT.InverseTransformPoint(corners[2]);
                     float pw = Mathf.Min(t.preferredWidth, r.width), cx = t.alignment is TextAnchor.UpperLeft or TextAnchor.MiddleLeft or TextAnchor.LowerLeft ? a.x + pw / 2 : t.alignment is TextAnchor.UpperRight or TextAnchor.MiddleRight or TextAnchor.LowerRight ? b.x - pw / 2 : (a.x + b.x) / 2;
-                    if (cx - pw / 2 < screen.xMin - 1 || cx + pw / 2 > screen.xMax + 1 || b.y > screen.yMax + 1 || a.y < screen.yMin - 1) problems.Add($"offscreen {path} '{Short(t.text)}'");
+                    if (cx - pw / 2 < screen.xMin - 1 || cx + pw / 2 > screen.xMax + 1 || b.y > screen.yMax + 1 || a.y < screen.yMin - 1) problems.Add($"offscreen {path} '{Short(t.text)}' x {cx - pw / 2:0}..{cx + pw / 2:0} y {a.y:0}..{b.y:0} in {screen.xMin:0},{screen.yMin:0}..{screen.xMax:0},{screen.yMax:0}");
                 }
                 foreach (var row in g.GetComponentsInChildren<Row>(false))
                 {
@@ -807,10 +1034,48 @@ namespace MW
                 }
             }
             if (pages.TryGetValue(page, out var pg)) Check(pg);
-            if (page == "hud") Check(hud);
+            if (page == "hud") { Check(hud); problems.AddRange(LaneProblems()); }
             string res = problems.Count == 0 ? $"MW LAYOUT ok {tag} {page}" : string.Join("\n", problems.ConvertAll(x => $"MW LAYOUT {tag} {page} {x}"));
             Debug.Log(res);
             return res;
+        }
+        /// For the layout shots: everything that can be on screen in play at once — a two-line subtitle, a hint, a zone
+        /// card, a toast and the rail — shown together, so Validate can check none of them overlap.
+        public bool LanesOn { get; private set; }
+        public void Lanes(bool on)
+        {
+            LanesOn = on;
+            if (!on) { card.alpha = 0; toastGroup.alpha = 0; toastUntil = 0; hintGroup.alpha = 0; subBack.gameObject.SetActive(false); return; }
+            StopCoroutine(nameof(CardRoutine));
+            var z = Zones.All[6]; cardName.text = z.name; cardSub.text = z.subtitle; cardAlt.text = $"{Roman(z.index + 1)}    ·    {z.y0:0} m"; cardDelta.text = "";
+            CardPose(1, cardAlt.preferredWidth / 2 + 28, 0);
+            subtitle.fontSize = Mathf.RoundToInt(34 * SubScale);
+            subtitle.text = "Halfway. This is where most give up. You're not most. You're a lamp, and lamps, as a rule, go up.";
+            subBack.gameObject.SetActive(true);
+            float maxW = Mathf.Min(1500, safe.rect.width - 120); subBack.rectTransform.sizeDelta = new Vector2(maxW, 0); Canvas.ForceUpdateCanvases();
+            subBack.rectTransform.sizeDelta = new Vector2(maxW, subtitle.preferredHeight + 28);
+            hint.Set(Tip(20, false, 0, false)); hintGroup.alpha = 1;
+            toast.text = "Beacon lit"; toastRect.sizeDelta = new Vector2(toast.preferredWidth + 118, 62); toastGroup.alpha = 1; toastRect.anchoredPosition = new Vector2(0, -80);
+        }
+        List<string> LaneProblems()
+        {
+            var list = new List<string>(); var c = new Vector3[4];
+            UnityEngine.Rect R(RectTransform r) { r.GetWorldCorners(c); Vector2 a = root.InverseTransformPoint(c[0]), b = root.InverseTransformPoint(c[2]); return new UnityEngine.Rect(a, b - a); }
+            UnityEngine.Rect Glyphs(Text t) { var r = R(t.rectTransform); float w = Mathf.Min(t.preferredWidth, r.width), h = Mathf.Min(t.preferredHeight, r.height); return new UnityEngine.Rect(r.center.x - w / 2, r.center.y - h / 2, w, h); }
+            var lanes = new List<(string, UnityEngine.Rect)>();
+            if (subBack.gameObject.activeInHierarchy) lanes.Add(("subtitle", R(subBack.rectTransform)));
+            if (hintGroup.alpha > .01f) lanes.Add(("hint", R((RectTransform)hint.transform)));
+            if (card.alpha > .01f) { var a = Glyphs(cardAlt); var n = Glyphs(cardName); var u = Glyphs(cardSub); var all = UnityEngine.Rect.MinMaxRect(Mathf.Min(a.xMin, n.xMin, u.xMin), u.yMin, Mathf.Max(a.xMax, n.xMax, u.xMax), a.yMax); lanes.Add(("card", all)); }
+            if (toastGroup.alpha > .01f) lanes.Add(("toast", R(toastRect)));
+            var rail = R((RectTransform)altMarker.parent); lanes.Add(("rail", UnityEngine.Rect.MinMaxRect(rail.xMin - 20, rail.yMin, rail.xMax + 110, rail.yMax + 45)));
+            var screen = root.rect;
+            for (int i = 0; i < lanes.Count; i++)
+            {
+                var (n1, r1) = lanes[i];
+                if (r1.xMin < screen.xMin - 1 || r1.xMax > screen.xMax + 1 || r1.yMin < screen.yMin - 1 || r1.yMax > screen.yMax + 1) list.Add($"offscreen lane {n1}");
+                for (int j = i + 1; j < lanes.Count; j++) { var (n2, r2) = lanes[j]; if (r1.Overlaps(r2)) list.Add($"lanes overlap {n1} / {n2}"); }
+            }
+            return list;
         }
         static string Short(string s) { s = s.Replace("\n", " / "); return s.Length > 40 ? s.Substring(0, 40) + "…" : s; }
         string Path(Transform t) { var s = t.name; while (t.parent && t.parent != root) { t = t.parent; s = t.name + "/" + s; } return s; }
@@ -821,13 +1086,16 @@ namespace MW
         {
             switch (p)
             {
-                case "title": Title(); break;
-                case "hud": Hud(); break;
+                case "title": Lanes(false); Title(); break;
+                case "hud": touchForShot = false; Lanes(false); Hud(); break;
+                case "hudtouch": EnsureTouch(); touchForShot = true; Lanes(false); Hud(); if (touch) touch.SetActive(true); break;
+                case "lanes": touchForShot = false; Hud(); Lanes(true); break;
                 case "pause": Pause(); break;
                 case "stats": ShowStats("pause"); break;
                 case "confirm": ShowConfirm(); break;
                 case "credits": Credits(); break;
                 case "loading": Loading(true); break;
+                case "error": Error("The spire wouldn't stack.", Application.consoleLogPath); break;
                 default:
                     if (p.StartsWith("settings")) { OpenSettings("pause"); SetTab(p.Length > 8 ? int.Parse(p.Substring(8)) : 0, false); }
                     break;

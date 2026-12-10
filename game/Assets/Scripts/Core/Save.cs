@@ -68,7 +68,7 @@ namespace MW
         public static Records Records = new Records();
         public static bool Sandbox;         // tests save to test_*.json so they never touch a real climb
         public static string From;          // the file the last Load used, for tests and the log
-        static bool Test => Sandbox || Args.Has("-mw-bot") || Args.Has("-mw-shots");
+        static bool Test => Sandbox || Bot.Running || Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-pages") || Args.Has("-mw-layouts");
         public static string PathFor => Path.Combine(Application.persistentDataPath, Test ? "test_save.json" : "save.json");
         public static string RecordsPath => Path.Combine(Application.persistentDataPath, Test ? "test_records.json" : "records.json");
         // JsonUtility may write NaN or Infinity, which it can't always read back; read them as an impossible number instead

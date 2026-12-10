@@ -21,6 +21,7 @@ namespace MW
             Look();
             yield return Fingers();
             Culling();
+            yield return Glyphs();
             Debug.Log($"MW GAUNTLET done, {fails} failed");
             Destroy(this);
         }
@@ -80,7 +81,7 @@ namespace MW
 
         IEnumerator Fingers()
         {
-            var ui = Ui.I; ui.EnsureTouch();
+            var ui = Ui.I; ui.EnsureTouch(); var device = In.Last;
             var ts = InputSystem.AddDevice<Touchscreen>(); ts.MakeCurrent();
             yield return null;
             Vector2 jump = ui.JumpCentre;
@@ -105,7 +106,7 @@ namespace MW
             Check(bytes == 0, $"300 frames of touch controls with three fingers allocate nothing ({bytes} bytes)");
             Check(In.TouchMove.x > .3f && In.TouchJump, $"the stick pushes right and the lantern is held ({In.TouchMove.x:0.00})");
             In.TouchLook = Vector2.zero; In.TouchMove = Vector2.zero; In.TouchJump = In.TouchJumpDown = false;
-            InputSystem.RemoveDevice(ts);
+            InputSystem.RemoveDevice(ts); In.Last = device;
             yield return null;
         }
 
@@ -126,6 +127,29 @@ namespace MW
                 foreach (var m in r.sharedMaterials) if (m && m.name.EndsWith("(landmark)")) { landmarks++; if (r.gameObject.layer == Kit.SmallLayer) landmarksSmall++; break; }
             Check(landmarks > 0 && landmarksSmall == 0, $"night landmarks stay off the cull layer ({landmarks} brightened, {landmarksSmall} on it)");
             Check(Mathf.Abs(Course.LastLaid - Course.ExpectedHops) <= Course.ExpectedHops / 50, $"the loading bar's hop estimate {Course.ExpectedHops} matches the build ({Course.LastLaid} laid)");
+        }
+        // the hints and footers name the buttons on the pad in your hands
+        IEnumerator Glyphs()
+        {
+            var keep = In.Last;
+#if UNITY_EDITOR   // the DualSense and XInput layouts are only compiled for desktops and the editor
+            var ds = InputSystem.AddDevice<UnityEngine.InputSystem.DualShock.DualSenseGamepadHID>(); ds.MakeCurrent(); In.Last = Device.Pad;
+            yield return null; In.Last = Device.Pad;
+            Check(In.PadKind == PadKind.PlayStation, $"a DualSense reads as PlayStation ({In.PadKind})");
+            Check(In.Glyph("jump") == "[✕]" && In.Glyph("back") == "[○]", $"PlayStation: jump {In.Glyph("jump")}, back {In.Glyph("back")}");
+            var tip = Ui.Tip(20, false, 0, false);
+            Check(tip != null && tip.Contains("[✕]"), $"the puff hint shows the cross: '{tip}'");
+            InputSystem.RemoveDevice(ds);
+            var xb = InputSystem.AddDevice<UnityEngine.InputSystem.XInput.XInputController>(); xb.MakeCurrent(); In.Last = Device.Pad;
+            Check(In.PadKind == PadKind.Xbox && In.Glyph("jump") == "[A]", $"an Xbox pad jumps on {In.Glyph("jump")} ({In.PadKind})");
+            InputSystem.RemoveDevice(xb);
+#else
+            yield return null;
+#endif
+            Check(In.Glyph("jump", Device.Pad, PadKind.Switch) == "[B]" && In.Glyph("back", Device.Pad, PadKind.Switch) == "[A]", "Switch: B jumps, A goes back (Nintendo's layout)");
+            Check(In.Glyph("jump", Device.Keyboard, PadKind.Generic) == "[k:Space]", $"keyboard jump is {In.Glyph("jump", Device.Keyboard, PadKind.Generic)}");
+            Check(In.Glyph("jump", Device.Touch, PadKind.Generic) == "[lantern]", "touch jump is the lantern");
+            In.Last = keep;
         }
     }
 }
