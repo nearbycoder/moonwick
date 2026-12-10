@@ -48,6 +48,7 @@ SOUNDS = {
     'land_hard': ('shot', f'{TIN} lands heavily after a long drop, a solid tin clunk and a rattle of loose metal parts' + GAME, 1, .6, -15, 3),
     'land_huge': ('shot', f'{TIN} crashes down from a great height, a big metallic crash, clattering tin parts and a rattling glass lantern' + GAME, 2, 1.7, -11, 1),
     'fall_loop': ('loop', 'rushing wind roaring past while falling fast through the open sky' + LOOPED, 6, .3, -22, 1),
+    'wind_loop': ('loop', 'a low steady wind blowing across open sky high above the ground, a deep soft airy roar, smooth and even, no gusts, no whistling, no rain' + LOOPED, 10, .4, -24, 1),   # the altitude wind layer (Music.Wind)
     'slide_loop': ('loop', 'small tin feet sliding down a slope, continuous metallic scraping' + LOOPED, 5, .25, -25, 1),
     # light, embers, travel
     'beacon_light': ('shot', 'an old lighthouse lantern ignites with a whoosh of flame, then a warm magical swelling glow with soft chimes' + MAGIC, 3, 2.6, -14, 1),

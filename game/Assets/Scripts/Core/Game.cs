@@ -35,7 +35,9 @@ namespace MW
             Save.Load();
             testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour");
             if (testing && !Args.Has("-mw-keep")) Save.Data = new SaveData { settings = Save.Data.settings };
+            UnityEngine.InputSystem.InputSystem.onDeviceChange += DeviceChanged;
         }
+        void OnDestroy() { UnityEngine.InputSystem.InputSystem.onDeviceChange -= DeviceChanged; }
 
         IEnumerator Start()
         {
@@ -210,7 +212,7 @@ namespace MW
                 if (warping && warpTo) Goto(warpTo.Spawn, warpTo.Face);
                 warping = false; warpTo = null; StartCoroutine(Unfade());
             }
-            state = State.Title; Time.timeScale = 1; wick.frozen = true;
+            state = State.Title; Time.timeScale = 1; wick.frozen = true; AudioListener.pause = false;
             rig.cinematic = true;
             Music.I.Play("title");
             ui.Title();
@@ -262,10 +264,12 @@ namespace MW
 
         void Update()
         {
+            if (In.MotorsOn && Time.unscaledTime >= In.RumbleUntil) StopRumble();
             if (state == State.Title) TitleCamera();
             if (state != State.Play && state != State.Paused) return;
             In.Poll();
             if (In.Pause && !In.Bot) { if (state == State.Play) Pause(true); else if (ui.CanUnpause) Pause(false); }
+            else if (state == State.Paused && In.Back && !In.Bot && ui.CanUnpause) Pause(false);   // B (or backspace) closes the pause menu
             if (state != State.Play) return;
             float dt = Time.deltaTime;
             Save.Data.time += dt;
@@ -301,9 +305,9 @@ namespace MW
         {
             state = on ? State.Paused : State.Play;
             Time.timeScale = on ? 0 : 1;
-            AudioListener.pause = false;
+            AudioListener.pause = on;   // the world's sounds stop; music, the Keeper and the menu's own sounds play on
             // a save written from the pause menu (a settings change) carries where you are now
-            if (on) { CaptureStand(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
+            if (on) { CaptureStand(); StopRumble(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
             else { ui.Hud(); Lock(true); }
         }
 
@@ -552,7 +556,18 @@ namespace MW
             Gfx.Apply(s.quality);
         }
 
-        public void StopRumble() { UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0, 0); }
+        public void StopRumble() => In.StopRumble();
+
+        /// A pad pulled out, or the window losing focus, pauses the climb (not in tests).
+        void DeviceChanged(UnityEngine.InputSystem.InputDevice d, UnityEngine.InputSystem.InputDeviceChange c)
+        {
+            if (d is UnityEngine.InputSystem.Gamepad && c is UnityEngine.InputSystem.InputDeviceChange.Removed or UnityEngine.InputSystem.InputDeviceChange.Disconnected
+                && state == State.Play && !testing && !In.Bot) Pause(true);
+        }
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus && state == State.Play && !testing && !In.Bot && !Application.isMobilePlatform && !Application.isBatchMode && !Application.isEditor) Pause(true);
+        }
         void OnApplicationQuit() { StopRumble(); if ((state == State.Play || state == State.Paused) && wick && !testing) { CaptureStand(); Save.Write(); } }
         void OnApplicationPause(bool p) { if (p && (state == State.Play || state == State.Paused) && wick) { CaptureStand(); Save.Write(); if (state == State.Play) Pause(true); } }
     }

@@ -317,7 +317,10 @@ namespace MW
         {
             var surf = w.groundPiece ? w.groundPiece.surface.kind : Surf.Stone;
             string n = surf switch { Surf.Wood => "step_wood", Surf.Metal => "step_metal", Surf.Soft => "step_soft", Surf.Porcelain => "step_porcelain", Surf.Ice or Surf.Glass => "step_ice", _ => "step_stone" };
-            Sfx.Play(n, transform.position, .45f, .1f);
+            // feet alternate a little left and right (a 3D source ignores panStereo, so the sound moves instead), and land
+            // harder the faster he runs
+            Vector3 side = CameraRig.I ? CameraRig.I.transform.right.Flat().normalized : transform.right;
+            Sfx.Play(n, transform.position + side * (leftFoot ? .25f : -.25f), .45f * Mathf.Lerp(.55f, 1.1f, Mathf.Clamp01(w.vel.Flat().magnitude / Wick.Run)), .1f);
             StepFx(surf);
         }
     }
