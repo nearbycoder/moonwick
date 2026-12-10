@@ -16,6 +16,7 @@ namespace MW
             yield return new WaitForSeconds(.5f);
 
             if (Mode == "mechs" || Args.Has("-mw-mechs")) { yield return Mechs(dir); Done(); yield break; }
+            if (Mode == "beacons" || Args.Has("-mw-beacons")) { yield return Beacons(dir); Done(); yield break; }
 
             int only = (int)Args.F("-mw-node", -1);
             if (only >= 0)
@@ -109,6 +110,44 @@ namespace MW
             rig.cinematic = true; rig.cinePos = n.Land - d * camAway + side * 3 + Vector3.up * 3.2f; rig.cineLook = look;
             rig.transform.position = rig.cinePos; rig.transform.LookAt(rig.cineLook);
             yield return null;
+        }
+
+        // ---------------------------------------------------------------- -mw-beacons: beams, the next glimmer, the ignition
+        IEnumerator Beacons(string dir)
+        {
+            var g = Game.I; var c = g.course; var w = g.wick; var rig = g.rig;
+            g.state = Game.State.Play; g.ui.Clear(); Save.Data.zonesSeen = -1; Keeper.I.Hush();
+            int k = 0;
+            foreach (int zi in new[] { 5, 8, 10 })
+            {
+                // the highest beacon in that zone that has one above it
+                int n = -1; for (int i = 0; i + 1 < c.beacons.Count; i++) if (c.beacons[i].node != null && c.beacons[i].node.zone.index == zi) n = i;
+                if (n < 0) continue;
+                Save.Data.beacon = n; for (int i = 0; i < c.beacons.Count; i++) c.beacons[i].SetLit(i <= n, false);
+                var b = c.beacons[n]; Vector3 at = b.transform.position, outw = at.Flat().normalized;
+                w.frozen = true; w.Teleport(b.Spawn, b.Face);
+                rig.cinematic = true;
+                rig.cinePos = at + Vector3.down * 60 + outw * 30; rig.cineLook = at + Vector3.up * 8;
+                rig.transform.position = rig.cinePos; rig.transform.LookAt(rig.cineLook);
+                yield return new WaitForSeconds(.6f);
+                Debug.Log($"MW beams active {Beacon.ActiveBeams} (z{zi + 1} up, beacon {n})");
+                yield return Grab(dir, $"b{++k:00}_z{zi + 1:00}_up");
+                rig.cinePos = at + Vector3.up * 30 + outw * 18; rig.cineLook = at + Vector3.down * 30;
+                rig.transform.position = rig.cinePos; rig.transform.LookAt(rig.cineLook);
+                yield return new WaitForSeconds(.6f);
+                Debug.Log($"MW beams active {Beacon.ActiveBeams} (z{zi + 1} down)");
+                yield return Grab(dir, $"b{++k:00}_z{zi + 1:00}_down");
+                // the next one: its glimmer, then lighting it
+                var nx = c.beacons[n + 1]; Vector3 na = nx.transform.position, side = Vector3.Cross(Vector3.up, na.Flat().normalized);
+                rig.cinePos = na + na.Flat().normalized * 16 + side * 6 + Vector3.up * 3; rig.cineLook = na + Vector3.up * 6;
+                rig.transform.position = rig.cinePos; rig.transform.LookAt(rig.cineLook);
+                yield return new WaitForSeconds(.5f); yield return Grab(dir, $"b{++k:00}_z{zi + 1:00}_next");
+                rig.cineLook = na + Vector3.up * 1.5f; rig.transform.LookAt(rig.cineLook);
+                nx.SetLit(true, true); Save.Data.beacon = n + 1;
+                yield return new WaitForSeconds(.25f); yield return Grab(dir, $"b{++k:00}_z{zi + 1:00}_ignite");
+                yield return new WaitForSeconds(.5f); yield return Grab(dir, $"b{++k:00}_z{zi + 1:00}_ignite2");
+            }
+            w.frozen = false; rig.cinematic = false; g.ui.Hud();
         }
 
         IEnumerator Mechs(string dir)
