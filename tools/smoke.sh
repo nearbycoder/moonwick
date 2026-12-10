@@ -121,12 +121,15 @@ smoke_android() {
 smoke_static() {
   local B="$ROOT/Builds" ok=1
   check() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; ok=0; fi; }
+  # Each archive is listed once: under pipefail, `unzip -l x | grep -q y` fails at random when grep stops reading early.
+  local zl tl; zl=$(unzip -l "$B/Moonwick-Windows.zip" 2>/dev/null); tl=$(tar -tvzf "$B/Moonwick-Linux.tar.gz" 2>/dev/null)
+  has() { grep -qE "$2" <<<"$1"; }
   check "Windows exe is PE32+ x86-64" "file '$B/Windows/Moonwick.exe' | grep -q 'PE32+ executable.*x86-64'"
-  check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" "unzip -l '$B/Moonwick-Windows.zip' | grep -q ' Moonwick.exe$' && unzip -l '$B/Moonwick-Windows.zip' | grep -q 'UnityPlayer.dll' && unzip -l '$B/Moonwick-Windows.zip' | grep -qE 'Moonwick_Data/(data.unity3d|level0|globalgamemanagers)'"
-  check "Windows zip has no DoNotShip folder" "! unzip -l '$B/Moonwick-Windows.zip' | grep -q DoNotShip"
+  check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" 'has "$zl" " Moonwick.exe$" && has "$zl" UnityPlayer.dll && has "$zl" "Moonwick_Data/(data.unity3d|level0|globalgamemanagers)"' 
+  check "Windows zip has no DoNotShip folder" '! has "$zl" DoNotShip' 
   check "Linux binary is ELF 64-bit x86-64" "file '$B/Linux/Moonwick.x86_64' | grep -q 'ELF 64-bit LSB.*x86-64'"
-  check "Linux tarball holds the executable, UnityPlayer.so and the data" "tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick.x86_64' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'UnityPlayer.so' && tar -tzf '$B/Moonwick-Linux.tar.gz' | grep -q 'Moonwick_Data/'"
-  check "Linux executable keeps its x bit" "tar -tvzf '$B/Moonwick-Linux.tar.gz' | grep 'Moonwick.x86_64' | grep -q '^-rwx'"
+  check "Linux tarball holds the executable, UnityPlayer.so and the data" 'has "$tl" "Moonwick.x86_64$" && has "$tl" UnityPlayer.so && has "$tl" "Moonwick_Data/"' 
+  check "Linux executable keeps its x bit" 'has "$tl" "^-rwx.*Moonwick.x86_64$"' 
   check "Mac app has PlayerIcon.icns" "test -s '$B/Moonwick.app/Contents/Resources/PlayerIcon.icns'"
   check "Mac app's bundle id is $PKG" "[ \"\$(plutil -extract CFBundleIdentifier raw -o - '$B/Moonwick.app/Contents/Info.plist')\" = $PKG ]"
   check "Mac zip's app is signed and verifies" "rm -rf '$OUT/zipcheck' && mkdir -p '$OUT/zipcheck' && ditto -x -k '$B/Moonwick-Mac.zip' '$OUT/zipcheck' && codesign --verify --deep --strict '$OUT/zipcheck/Moonwick.app'"
