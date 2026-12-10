@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MW
 {
-    public enum Role { Step, Big, Deco, Special }
+    public enum Role { Step, Big, Deco, Special, Hazard }   // Hazard: placed by its own pass (icicles), never as a stop
     public enum Mech { None, Bob, Sway, Spin, Swing, Bounce, Crumble, Updraft, Horn, Sink, Flap, Slippery, Lightning, Icicle, MothGlass, Drift, Bell, Key }
     public enum Surf { Wood, Metal, Stone, Soft, Porcelain, Ice, Glass }
     public enum Prim { Box, Cyl, Sphere }
@@ -38,6 +38,7 @@ namespace MW
         public int index; public string id, name, subtitle; public float y0, y1;
         public Look look; public List<PieceDef> kit = new List<PieceDef>();
         public string music, ambience; public float gravity = 30;
+        public float wind;             // gust push in m/s² (Kite Orchard); 0 = still air
         public Mech feature;           // the zone's new mechanic
         public float difficulty;       // 0..1 base difficulty
         public float RadiusMin = 9, RadiusMax = 26;
@@ -127,7 +128,7 @@ namespace MW
                 ambSky = H("#90A8D0"), ambEq = H("#D6B98A"), ambGround = H("#6B5236"), fog = H("#F0D7A8"), fogStart = 70, fogDensity = .003f,
                 cloudTop = H("#FFEBC9"), cloudShade = H("#B08A6A"), cirrus = .8f, saturation = 14, temperature = 12, bloom = .7f
             }, .4f);
-            k.ambience = "amb_orchard";
+            k.ambience = "amb_orchard"; k.wind = 9;
             k.kit.AddRange(new[]
             {
                 P("kite_diamond", Role.Special, Surf.Soft, 3, 4, .4f, Prim.Box, Mech.Sway).W(1.4f), P("kite_box", Role.Special, Surf.Soft, 2, 2, 3, Prim.Box, Mech.Sway),
@@ -231,7 +232,7 @@ namespace MW
             a.kit.AddRange(new[]
             {
                 P("ice_a", Role.Special, Surf.Ice, 4, 3, 1.5f, Prim.Box, Mech.Slippery).W(1.3f), P("ice_b", Role.Special, Surf.Ice, 5, 4, 2, Prim.Box, Mech.Slippery),
-                P("prism", Role.Step, Surf.Glass, 2.5f, 2.5f, 4, Prim.Cyl), P("icicle", Role.Deco, Surf.Ice, 1, 1, 2.5f, Prim.Cyl, Mech.Icicle).W(.5f),
+                P("prism", Role.Step, Surf.Glass, 2.5f, 2.5f, 4, Prim.Cyl), P("icicle", Role.Hazard, Surf.Ice, 1, 1, 2.5f, Prim.Cyl, Mech.Icicle).W(.5f),
                 P("frozen_bell", Role.Step, Surf.Ice, 3, 3, 3, Prim.Cyl), P("bottle", Role.Step, Surf.Glass, 1.4f, 4, 1.4f, Prim.Cyl),
                 P("snow_lantern", Role.Deco, Surf.Stone, 1, 1, 1.2f, Prim.Cyl), P("ice_arch", Role.Big, Surf.Ice, 8, 2, 5).W(.4f),
             });

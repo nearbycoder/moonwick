@@ -31,9 +31,11 @@ namespace MW
         }
 
         /// A sound in the world (3D) or on the listener (2D when pos is null).
+        public static readonly Dictionary<string, int> Count = new Dictionary<string, int>();   // plays per name, for tests
         public static AudioSource Play(string name, Vector3? pos, float vol = 1, float pitchVar = .06f, float pitch = 1)
         {
             var clip = Clip(name); if (!clip) return null;
+            Count[name] = Count.GetValueOrDefault(name) + 1;
             var s = Source();
             s.clip = clip; s.volume = vol * Volume; s.pitch = pitch * (1 + Random.Range(-pitchVar, pitchVar)); s.loop = false;
             s.spatialBlend = pos.HasValue ? 1 : 0;

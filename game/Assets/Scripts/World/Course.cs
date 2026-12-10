@@ -19,7 +19,7 @@ namespace MW
     /// Builds the whole spire from a fixed seed. It knows how far Wick can jump, so it lays a main path of reachable hops
     /// that spirals and wanders up through all twelve zones, with beacons, side branches to embers, junk below the hard
     /// jumps to catch falls, and scenery.
-    public class Course : MonoBehaviour
+    public partial class Course : MonoBehaviour
     {
         public static Course I;
         public const uint Seed = 20261210;
@@ -111,6 +111,7 @@ namespace MW
             fromSpots = null;
             Finale();
             Assists();
+            Icicles();
             progress = 1;
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
@@ -125,7 +126,7 @@ namespace MW
             bool art = false; foreach (var d in z.kit) if (Kit.Has(z, d)) art = true;
             foreach (var d in z.kit)
             {
-                if (d.role == Role.Deco) continue;
+                if (d.role is Role.Deco or Role.Hazard) continue;
                 if (art && !Kit.Has(z, d)) continue;          // once a kit has art, stand-ins drop out
                 float w = d.weight;
                 if (roomy) { if (d.role != Role.Big) continue; }
@@ -181,6 +182,7 @@ namespace MW
                 if (hop == Hop.Puff && dy > 1.6f) gap = Mathf.Min(gap, 3.4f);
             }
             if (lowG > 0) { gap *= 1.3f; if (hop is Hop.Jump or Hop.Puff && dy < 1.45f) dy *= 1.5f; }
+            if (z.wind > 0 && hop is Hop.Float or Hop.Puff) gap -= .4f;   // the gusts make long hops longer
         }
 
         static Vector3 Dir(Vector2 h) => new Vector3(h.x, 0, h.y).normalized;
@@ -224,6 +226,7 @@ namespace MW
                 Vector3 target = dep + dir * g + Vector3.up * dy;
                 float scale = def.scale * (1 + rng.Range(-def.scaleVar, def.scaleVar));
                 var p = Kit.Spawn(def, z, zoneRoots[z.index], target, rng.Range(0, 360f), scale, true, rng);
+                if (def.mech == Mech.Horn) Hazard.AimHorn(p, dir, 35);   // it blows along the route, not off the spire
                 var sp = Kit.Probe(p);
                 var inner = sp.FindAll(s => s.around >= 7);
                 if (inner.Count == 0) inner = sp.FindAll(s => s.around >= 3);
@@ -400,10 +403,11 @@ namespace MW
                     Sfx.Loop3D("steam_loop", p.volBase, .45f, p.transform);
                     break;
                 case Mech.Horn:
-                    p.volBase = b.center; p.volDir = p.transform.forward;
+                    if (!Hazard.HornMouth(p, out p.volBase, out p.volDir)) { p.volBase = b.center; p.volDir = p.transform.forward; }
                     break;
                 case Mech.Lightning:
                     p.volBase = new Vector3(b.center.x, b.max.y, b.center.z);
+                    p.reach = Hazard.Shell(p.transform, p.volBase + Vector3.down * 7, 4.2f, 11, new Color(.4f, .62f, 1.9f));
                     foreach (var r in p.renderers) foreach (var mat in r.materials) if (mat.HasProperty("_Metallic") && mat.GetFloat("_Metallic") > .5f) { p.rodGlow = mat; break; }
                     break;
             }
