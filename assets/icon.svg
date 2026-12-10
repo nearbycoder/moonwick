@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#dc2626"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">OU</text>
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="35%" r="75%"><stop offset="0" stop-color="#2c2468"/><stop offset="1" stop-color="#0b0a1c"/></radialGradient>
+    <radialGradient id="flame" cx="50%" cy="70%" r="60%"><stop offset="0" stop-color="#fff1c2"/><stop offset=".55" stop-color="#ffb24f"/><stop offset="1" stop-color="#e8701f"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#sky)"/>
+  <path d="M42 12a17 17 0 1 0 10 27A14 14 0 1 1 42 12z" fill="#f5ecd7"/>
+  <path d="M30 23c5 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z" fill="url(#flame)"/>
+  <circle cx="30" cy="38" r="2.4" fill="#fff6dc"/>
 </svg>
