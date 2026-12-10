@@ -86,7 +86,12 @@ namespace MW
             Look = look; Jump = jump; JumpDown = jumpDown; Pause = pause; Zoom = zoom; Recenter = recenter; Confirm = confirm; Back = back; TabPrev = tabPrev; TabNext = tabNext;
         }
 
-        static Vector2 Dead(Vector2 v, float d)
+        /// A finger's movement on the look side of the screen, in pixels, as degrees of camera turn. Look speed is applied
+        /// with every other device's in Poll, not here.
+        public static Vector2 TouchLookDelta(Vector2 px, float canvasScale) => px * (.18f / Mathf.Max(1, canvasScale));
+        public const float StickDead = .12f;
+
+        public static Vector2 Dead(Vector2 v, float d)
         {
             float mag = v.magnitude;
             return mag < d ? Vector2.zero : v.normalized * Mathf.InverseLerp(d, 1, Mathf.Min(1, mag));

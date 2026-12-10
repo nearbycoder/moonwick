@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace MW
 {
@@ -52,7 +54,9 @@ namespace MW
 
             course = new GameObject("Course").AddComponent<Course>(); course.transform.SetParent(transform);
             float t0 = Time.realtimeSinceStartup;
+            rig.cam.enabled = false;   // the loading screen covers everything; don't draw the half-built spire behind it
             yield return Guarded(course.Build());
+            rig.cam.enabled = true;
             if (failed) yield break;
             Debug.Log($"MW build took {Time.realtimeSinceStartup - t0:0.0}s");
             CheckCourse();
@@ -267,6 +271,7 @@ namespace MW
         void Update()
         {
             if (state == State.Title) { TitleCamera(); AutoQuality(); }
+            if (state == State.Play) Gfx.Tick();
             if (state != State.Play && state != State.Paused) return;
             In.Poll();
             if (In.Pause && !In.Bot) { if (state == State.Play) Pause(true); else if (ui.CanUnpause) Pause(false); }
@@ -593,6 +598,8 @@ namespace MW
             WickRig.Marker = s.marker == 1;
             if (state == State.Play) Time.timeScale = Assist.Speed;
             Gfx.Apply(s.quality);
+            if (rig) Gfx.Culling(rig.cam);
+            if (ui) ui.ApplyTouch();
         }
 
         public void StopRumble() { UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0, 0); }
@@ -607,6 +614,46 @@ namespace MW
         public static readonly string[] Caps = { "VSync", "30", "60", "120", "144", "Unlimited" };
         static readonly int[] CapFps = { -1, 30, 60, 120, 144, -1 };
         public static int Level; public static float FakeFps;   // FakeFps: tests pretend the title runs this slowly (-mw-fakefps)
+        public static bool Phone => Level == 5;
+
+        // ---------------------------------------------------------------- phones: resolution that follows the frame time
+        /// On phones the picture is drawn at a fraction of the screen and scaled up. Adapt() watches how long frames take:
+        /// over budget for 2 s, draw 5% smaller (down to 55%); well under for 4 s, 5% larger (up to 85%).
+        public static float Scale = .75f; public const float MinScale = .55f, MaxScale = .85f;
+        static float ema = -1, over, under;
+        public static float Ema => ema;
+        public static void ResetAdapt(float scale = .75f) { Scale = scale; ema = -1; over = under = 0; }
+        /// One frame: how long its work took (ms), how much time passed (s), and the budget (ms). True when Scale changed.
+        public static bool Adapt(float workMs, float dt, float budgetMs)
+        {
+            ema = ema < 0 ? workMs : Mathf.Lerp(ema, workMs, 1 - Mathf.Exp(-dt / .4f));
+            float hi = budgetMs * 1.05f, lo = budgetMs * .78f;   // 17.5 and 13 ms at 60 frames a second
+            if (ema > hi) { over += dt; under = 0; } else if (ema < lo) { under += dt; over = 0; } else over = under = 0;
+            if (over >= 2 && Scale > MinScale + .001f) { Scale = Mathf.Max(MinScale, Scale - .05f); over = 0; return true; }
+            if (under >= 4 && Scale < MaxScale - .001f) { Scale = Mathf.Min(MaxScale, Scale + .05f); under = 0; return true; }
+            return false;
+        }
+        static readonly FrameTiming[] timing = new FrameTiming[1];
+        /// Called every frame on phones. Uses the CPU and GPU work time when the device reports it (the frame's length
+        /// includes waiting for the display, which can't show a frame that is too quick), otherwise the frame's length.
+        public static void Tick()
+        {
+            if (!Application.isMobilePlatform || !Phone) return;
+            FrameTimingManager.CaptureFrameTimings();
+            float work = Time.unscaledDeltaTime * 1000;
+            if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].gpuFrameTime > 0)
+                work = (float)System.Math.Max(timing[0].cpuMainThreadFrameTime - timing[0].cpuMainThreadPresentWaitTime, System.Math.Max(timing[0].cpuRenderThreadFrameTime, timing[0].gpuFrameTime));
+            float budget = 1000f / Mathf.Max(1, Application.targetFrameRate > 0 ? Application.targetFrameRate : 60);
+            if (Adapt(work, Time.unscaledDeltaTime, budget) && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset rp) rp.renderScale = Scale;
+        }
+
+        /// Small scenery stops being drawn 70 m away on phones and 180 m on computers.
+        public static void Culling(Camera cam)
+        {
+            if (!cam) return;
+            var d = new float[32]; d[Kit.SmallLayer] = Phone ? 70 : 180;
+            cam.layerCullDistances = d; cam.layerCullSpherical = true;
+        }
         public static void Init()
         {
             if (Save.Data.settings.quality < 0)
@@ -622,7 +669,7 @@ namespace MW
             if (QualitySettings.GetQualityLevel() != Level) QualitySettings.SetQualityLevel(Level, true);
             if (Bot.Running) return;   // the bot runs flat out
             var s = Save.Data.settings;
-            if (Application.isMobilePlatform) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = 60; return; }
+            if (Application.isMobilePlatform) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = s.battery == 1 ? 30 : 60; return; }
             int cap = Mathf.Clamp(s.frameCap, 0, Caps.Length - 1);
             QualitySettings.vSyncCount = cap == 0 ? 1 : 0;
             Application.targetFrameRate = CapFps[cap];

@@ -371,6 +371,11 @@ namespace MW
             Opt(m, "Rumble", () => onOff(S().rumble), i => S().rumble ^= 1);
             Opt(m, "Toggle float", () => S().toggleFloat == 1 ? "On" : "Off (hold)", i => S().toggleFloat ^= 1);
             Opt(m, "Landing marker", () => onOff(S().marker), i => S().marker ^= 1);
+            if (TouchUi)
+            {
+                Opt(m, "Button size", () => new[] { "Small", "Medium", "Large" }[Mathf.Clamp(S().touchSize, 0, 2)], i => S().touchSize = Cycle(S().touchSize, i, 3));
+                Opt(m, "Button opacity", () => new[] { "Faint", "Normal", "Strong" }[Mathf.Clamp(S().touchOpacity, 0, 2)], i => S().touchOpacity = Cycle(S().touchOpacity, i, 3));
+            }
             Btn(m, "Back", "Back", back);
 
             // Display
@@ -391,6 +396,7 @@ namespace MW
                 Opt(m, "Frame limit", () => Gfx.Caps[Mathf.Clamp(S().frameCap, 0, Gfx.Caps.Length - 1)], i => S().frameCap = Cycle(S().frameCap, i, Gfx.Caps.Length));
                 Opt(m, "Graphics", () => Gfx.Names[Mathf.Clamp(S().quality, 0, 3)], i => S().quality = Cycle(Mathf.Clamp(S().quality, 0, 3), i, 4));
             }
+            if (Application.isMobilePlatform || Args.Has("-mw-touch")) Opt(m, "Battery saver", () => S().battery == 1 ? "On (30 fps)" : "Off (60 fps)", i => S().battery ^= 1);
             Opt(m, "Field of view", () => Mathf.RoundToInt(S().fov) + "°", i => S().fov = Fov(S().fov, i));
             Opt(m, "Camera shake", () => onOff(S().shake), i => S().shake ^= 1);
             Opt(m, "Fall zoom", () => onOff(S().fallZoom), i => S().fallZoom ^= 1);
@@ -566,26 +572,53 @@ namespace MW
 
         // ---------------------------------------------------------------- touch
 
-        RectTransform stickBase, stickKnob, jumpButton; Image jumpImage;
+        RectTransform stickBase, stickKnob, jumpButton; Image jumpImage, jumpGlyph, knobImage, stickImage;
         int moveId = -1, lookId = -1, jumpId = -1; Vector2 moveOrigin;
+        static readonly HashSet<int> seen = new HashSet<int>();
+        public static bool TouchUi => Application.isMobilePlatform || Args.Has("-mw-touch");
+        static readonly float[] TouchSizes = { .85f, 1, 1.2f }, TouchAlphas = { .6f, 1, 1.5f };
+        float touchK = 1, touchA = 1;
+        Vector2 StickHome => new Vector2(260, 250) * touchK;
         void BuildTouch()
         {
             touch = Rect("Touch", safe, Vector2.zero, Vector2.one).gameObject;
-            var sb = Img("Stick", touch.transform, new Color(1, 1, 1, .12f)); sb.sprite = dot; sb.raycastTarget = false; stickBase = sb.rectTransform; stickBase.anchorMin = stickBase.anchorMax = Vector2.zero; stickBase.sizeDelta = new Vector2(230, 230); stickBase.anchoredPosition = new Vector2(260, 250);
-            var kn = Img("Knob", stickBase, new Color(1, 1, 1, .4f)); kn.sprite = dot; kn.raycastTarget = false; stickKnob = kn.rectTransform; Anchor(stickKnob, new Vector2(.5f, .5f), Vector2.zero, new Vector2(100, 100));
-            jumpImage = Img("Jump", touch.transform, new Color(1, .66f, .3f, .35f)); jumpImage.sprite = dot; jumpImage.raycastTarget = false; jumpButton = jumpImage.rectTransform;
-            jumpButton.anchorMin = jumpButton.anchorMax = new Vector2(1, 0); jumpButton.sizeDelta = new Vector2(190, 190); jumpButton.anchoredPosition = new Vector2(-230, 230);
-            var jl = Label(jumpButton, "Jump", sans, 30, Cream, TextAnchor.MiddleCenter); Fill(jl.rectTransform); jl.raycastTarget = false;
+            stickImage = Img("Stick", touch.transform, new Color(1, 1, 1, .12f)); stickImage.sprite = dot; stickBase = stickImage.rectTransform; stickBase.anchorMin = stickBase.anchorMax = Vector2.zero;
+            knobImage = Img("Knob", stickBase, new Color(1, 1, 1, .4f)); knobImage.sprite = dot; stickKnob = knobImage.rectTransform; Anchor(stickKnob, new Vector2(.5f, .5f), Vector2.zero, new Vector2(100, 100));
+            jumpImage = Img("Jump", touch.transform, new Color(1, .66f, .3f, .35f)); jumpImage.sprite = dot; jumpButton = jumpImage.rectTransform;
+            jumpButton.anchorMin = jumpButton.anchorMax = new Vector2(1, 0);
+            jumpGlyph = Img("Lantern", jumpButton, Cream); jumpGlyph.sprite = Lantern(); jumpGlyph.preserveAspect = true; Anchor(jumpGlyph.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 4), new Vector2(104, 104));
+            ApplyTouch();
             var pb = Img("Pause", touch.transform, new Color(0, 0, 0, .3f)); pb.sprite = dot; Anchor(pb.rectTransform, new Vector2(1, 1), new Vector2(-80, -80), new Vector2(90, 90));
             var pl = Label(pb.transform, "II", sans, 34, Cream, TextAnchor.MiddleCenter); Fill(pl.rectTransform); pl.raycastTarget = false;
             var btn = pb.gameObject.AddComponent<Button>(); btn.onClick.AddListener(() => In.TouchPause = true); btn.navigation = new Navigation { mode = Navigation.Mode.None };
         }
 
+        /// For tests: build the touch controls on a computer, and run one frame of them.
+        public void EnsureTouch() { if (!touch) BuildTouch(); }
+        public void TouchTick() => Touch();
+        public Vector2 JumpCentre => RectTransformUtility.WorldToScreenPoint(null, jumpButton.position);
+
+        /// Size and strength of the touch buttons, from the Controls tab.
+        public void ApplyTouch()
+        {
+            if (!touch) return;
+            var s = Save.Data.settings;
+            touchK = TouchSizes[Mathf.Clamp(s.touchSize, 0, 2)]; touchA = TouchAlphas[Mathf.Clamp(s.touchOpacity, 0, 2)];
+            stickBase.sizeDelta = Vector2.one * 230 * touchK; stickKnob.sizeDelta = Vector2.one * 100 * touchK;
+            if (moveId < 0) stickBase.anchoredPosition = StickHome;
+            jumpButton.sizeDelta = Vector2.one * 190 * touchK; jumpButton.anchoredPosition = new Vector2(-230, 230) * touchK;
+            stickImage.color = new Color(1, 1, 1, .12f * touchA); knobImage.color = new Color(1, 1, 1, Mathf.Min(1, .4f * touchA));
+            jumpGlyph.rectTransform.sizeDelta = Vector2.one * 104 * touchK; jumpGlyph.color = new Color(Cream.r, Cream.g, Cream.b, Mathf.Min(1, .85f * touchA));
+            JumpTint(false);
+        }
+        void JumpTint(bool held) => jumpImage.color = new Color(1, .66f, .3f, Mathf.Min(1, (held ? .6f : .35f) * touchA));
+        bool jumpWasHeld;
+
         void Touch()
         {
             var ts = UnityEngine.InputSystem.Touchscreen.current; if (ts == null) return;
             float scale = canvas.scaleFactor; bool jumpHeld = false; Vector2 move = Vector2.zero;
-            var seen = new HashSet<int>();
+            seen.Clear();
             foreach (var t in ts.touches)
             {
                 if (!t.isInProgress) continue;
@@ -595,7 +628,7 @@ namespace MW
                 if (phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
                     Vector2 jp = RectTransformUtility.WorldToScreenPoint(null, jumpButton.position);
-                    if ((pos - jp).magnitude < 120 * scale) { jumpId = id; In.TouchJumpDown = true; }
+                    if ((pos - jp).magnitude < 120 * touchK * scale) { jumpId = id; In.TouchJumpDown = true; }
                     else if (pos.y > Screen.height * .82f && pos.x > Screen.width * .85f) { }
                     else if (pos.x < Screen.width * .42f) { moveId = id; moveOrigin = pos; }
                     else lookId = id;
@@ -605,16 +638,16 @@ namespace MW
                 {
                     Vector2 d = (pos - moveOrigin) / (95 * scale);
                     if (d.magnitude > 1.4f) { moveOrigin = pos - d.normalized * 1.4f * 95 * scale; d = d.normalized * 1.4f; }
-                    move = Vector2.ClampMagnitude(d, 1);
-                    stickBase.position = moveOrigin; stickKnob.anchoredPosition = Vector2.ClampMagnitude(d, 1) * 80;
+                    move = In.Dead(Vector2.ClampMagnitude(d, 1), In.StickDead);
+                    stickBase.position = moveOrigin; stickKnob.anchoredPosition = Vector2.ClampMagnitude(d, 1) * 80 * touchK;
                 }
-                if (id == lookId) { Vector2 d = t.delta.ReadValue(); In.TouchLook += new Vector2(d.x, d.y) * (.18f / Mathf.Max(1, scale)) * Save.Data.settings.sensitivity; }
+                if (id == lookId) In.TouchLook += In.TouchLookDelta(t.delta.ReadValue(), scale);
             }
-            if (!seen.Contains(moveId)) { moveId = -1; stickKnob.anchoredPosition = Vector2.zero; stickBase.anchoredPosition = new Vector2(260, 250); }
+            if (moveId >= 0 && !seen.Contains(moveId)) { moveId = -1; stickKnob.anchoredPosition = Vector2.zero; stickBase.anchoredPosition = StickHome; }
             if (!seen.Contains(lookId)) lookId = -1;
             if (!seen.Contains(jumpId)) jumpId = -1;
             In.TouchMove = move; In.TouchJump = jumpHeld;
-            jumpImage.color = new Color(1, .66f, .3f, jumpHeld ? .6f : .35f);
+            if (jumpHeld != jumpWasHeld) { jumpWasHeld = jumpHeld; JumpTint(jumpHeld); }
         }
 
         // ---------------------------------------------------------------- building blocks
@@ -690,6 +723,37 @@ namespace MW
         }
         static GameObject FirstSelectable(GameObject p) { foreach (var s in p.GetComponentsInChildren<Selectable>()) if (s.gameObject.activeInHierarchy && s.navigation.mode != Navigation.Mode.None) return s.gameObject; return null; }
         void Select(GameObject g) { if (EventSystem.current) { EventSystem.current.SetSelectedGameObject(null); EventSystem.current.SetSelectedGameObject(g); } lastSelected = g; }
+
+        /// The jump button's lantern: a ring to hang it by, a cap, a glass body with a flame inside, and a foot.
+        static Sprite lantern;
+        public static Sprite Lantern()
+        {
+            if (lantern) return lantern;
+            const int n = 128;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[n * n]; float aa = 1.2f / n;
+            float Box(Vector2 p, Vector2 c, Vector2 h, float r) { Vector2 q = new Vector2(Mathf.Abs(p.x - c.x), Mathf.Abs(p.y - c.y)) - h + Vector2.one * r; return new Vector2(Mathf.Max(q.x, 0), Mathf.Max(q.y, 0)).magnitude + Mathf.Min(Mathf.Max(q.x, q.y), 0) - r; }
+            float Fill(float d) => Mathf.Clamp01(.5f - d / aa);
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                {
+                    var p = new Vector2((x + .5f) / n, (y + .5f) / n);
+                    float ring = Mathf.Abs((p - new Vector2(.5f, .835f)).magnitude - .065f) - .022f; if (p.y < .80f) ring = 1;
+                    float t = Mathf.InverseLerp(.72f, .79f, p.y);
+                    float cap = Box(p, new Vector2(.5f, .755f), new Vector2(Mathf.Lerp(.23f, .13f, t), .035f), .015f);
+                    float body = Box(p, new Vector2(.5f, .47f), new Vector2(.17f, .24f), .05f);
+                    float glass = Box(p, new Vector2(.5f, .47f), new Vector2(.12f, .19f), .03f);
+                    float foot = Box(p, new Vector2(.5f, .195f), new Vector2(.22f, .035f), .015f);
+                    // flame: a round bottom drawn up to a point
+                    Vector2 f = p - new Vector2(.5f, .42f); float up = Mathf.Clamp01(f.y / .17f);
+                    float flame = f.y < 0 ? f.magnitude - .065f : Mathf.Abs(f.x) - .065f * (1 - up) * (1 - up * .2f); if (f.y > .17f) flame = Mathf.Max(flame, f.y - .17f);
+                    float frame = Mathf.Max(body, -glass);
+                    float a = Mathf.Max(Mathf.Max(Fill(ring), Fill(cap)), Mathf.Max(Fill(frame), Fill(foot)));
+                    a = Mathf.Max(a, Fill(flame), Fill(glass) * .28f);
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                }
+            tex.SetPixels32(px); tex.Apply();
+            return lantern = Sprite.Create(tex, new UnityEngine.Rect(0, 0, n, n), new Vector2(.5f, .5f), 100);
+        }
 
         static Sprite MakeRound(int size, int radius, bool feather)
         {

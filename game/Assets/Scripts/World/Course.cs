@@ -30,6 +30,11 @@ namespace MW
         public Transform[] zoneRoots;
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
+        public const int ExpectedHops = 1572;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
+        public static int LastLaid;              // what the last build actually laid
+        public static float YieldMs = 12;
+        public static bool OldYields;   // for timing: a frame every 12 hops, as the loader used to
+        public uint restPrint;   // RestPrint() when the build finished
         public readonly Dictionary<int, (Piece piece, Vector3 at)> assists = new Dictionary<int, (Piece, Vector3)>();
         /// A short hash of the course's shape, made when it's built. Saves keep it, so a save from another version of
         /// the generator is noticed and moved to a fair beacon instead of into thin air (see Game.CheckCourse).
@@ -50,6 +55,10 @@ namespace MW
         public IEnumerator Build()
         {
             if (Break || Args.Has("-mw-breakbuild")) throw new System.InvalidOperationException("the build was broken on purpose (-mw-breakbuild)");
+            LoadProf.Begin();
+            Kit.Building = true; Kit.Leftovers.Clear();
+            int baked = Kit.Prebake();
+            var sinceYield = System.Diagnostics.Stopwatch.StartNew();
             rng = new Rng(Seed);
             zoneRoots = new Transform[Zones.All.Count];
             for (int i = 0; i < zoneRoots.Length; i++) { zoneRoots[i] = new GameObject(Zones.All[i].id).transform; zoneRoots[i].SetParent(transform, false); }
@@ -112,19 +121,45 @@ namespace MW
                     if ((hop == Hop.Puff || hop == Hop.Float || gap > 3.2f) && rng.Chance(.6f)) Catch(z, prev.Depart, landSpot.p);
                     if (sinceEmber >= 9 && node.beacon < 0 && rng.Chance(.5f) && SideEmber(z, node, pspots, landSpot, d)) sinceEmber = 0;
                     if (rng.Chance(.55f)) Dressing(z, landSpot.p);
-                    if (built % 12 == 0) { progress = built / 1300f; status = z.name; yield return null; }
+                    // a frame for the loading screen every few dozen milliseconds of work: often enough to animate, rarely
+                    // enough that a phone waiting on its display doesn't double the load
+                    if (built % 12 == 0) Kit.ClearLeftovers();
+                    if (OldYields ? built % 12 == 0 : sinceYield.ElapsedMilliseconds >= YieldMs)
+                    {
+                        progress = .97f * Mathf.Clamp01(built / (float)ExpectedHops); status = z.name;
+                        LoadProf.Pause(); yield return null; LoadProf.Resume(); sinceYield.Restart();
+                    }
                 }
             }
             fromSpots = null;
-            Finale();
-            Assists();
-            Icicles();
+            LoadProf.Push("finale"); Finale(); LoadProf.Pop();
+            LoadProf.Push("assists"); Assists(); LoadProf.Pop();
+            LoadProf.Push("icicles"); Icicles(); LoadProf.Pop();
             Fingerprint = Hash();
             Debug.Log($"MW FINGERPRINT {Fingerprint} hops {nodes.Count}");
             progress = 1;
+            Kit.ProbeDone();
+            Kit.ClearLeftovers(); Kit.Building = false;
+            LastLaid = built; Debug.Log(LoadProf.End() + $", {built} hops laid, {baked} meshes cooked ahead");
+            restPrint = RestPrint(); Debug.Log($"MW course print {restPrint:X8}");
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
             Debug.Log($"MW course built: {nodes.Count} hops, {beacons.Count} beacons, {embers.Count} embers, {pieces.Count} pieces, {Kit.Missing} missing models, top {nodes[^1].Land.y:0}m");
+        }
+
+        /// A hash of the course at rest (every stop, piece and ember to the centimetre), taken before anything moves, so
+        /// a faster loader can prove it builds the same climb.
+        public uint RestPrint()
+        {
+            uint h = 2166136261;
+            void Mix(long v) { for (int i = 0; i < 8; i++) { h ^= (uint)(v & 255); h *= 16777619; v >>= 8; } }
+            void V(Vector3 p) { Mix(Mathf.RoundToInt(p.x * 100)); Mix(Mathf.RoundToInt(p.y * 100)); Mix(Mathf.RoundToInt(p.z * 100)); }
+            Mix(nodes.Count); Mix(beacons.Count); Mix(embers.Count); Mix(pieces.Count); Mix(assists.Count);
+            foreach (var n in nodes) { V(n.Land); V(n.Depart); }
+            foreach (var p in pieces) { V(p.transform.position); foreach (char ch in p.def.model) Mix(ch); }
+            foreach (var e in embers) V(e.transform.position);
+            foreach (var b in beacons) V(b.transform.position);
+            return h;
         }
 
         // ---------------------------------------------------------------- choices
@@ -223,6 +258,12 @@ namespace MW
         // ---------------------------------------------------------------- placing
 
         bool Place(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible = false)
+        {
+            LoadProf.Push("place");
+            try { return PlaceInner(def, z, depart, heading, gap, dy, hop, out piece, out land, out spots, flexible); }
+            finally { LoadProf.Pop(); }
+        }
+        bool PlaceInner(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible)
         {
             piece = null; land = default; spots = null; usedDepart = depart;
             for (int attempt = 0; attempt < 12; attempt++)

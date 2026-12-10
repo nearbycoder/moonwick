@@ -1,0 +1,57 @@
+MOONWICK PERF — iteration 19, re-measured after the rebase onto main (M5 Max editor, other editors running alongside; phone numbers come from the editor
+emulating the Phone tier: its URP asset, LOD bias and culling, at the phone's pixel size)
+
+LOAD — the course built across real frames like the game's own load (Dev/LoadBench.RunLive), same seed, course print checked
+
+before: one ray at a time, a frame every 12 hops with the spire drawn behind the loading screen, colliders cooked one by one
+after:  batched probe rays, grid-counted neighbours, collision meshes cooked ahead on the job threads, a frame every 12 ms
+
+before                 wall  3777 ms over 136 frames, print DA3002A7   [generate 68, prebake 0, instantiate 164, cook 47, probe 2839, place 363, (frames) 285, finale 1, assists 7]
+after (yield 12 ms)    wall  2610 ms over 132 frames, print DA3002A7   [generate 66, prebake 31, instantiate 152, cook 48, probe 1464, probe-count 246, place 354, (frames) 241, finale 1, assists 4]
+after (yield 50 ms)    wall  3201 ms over  44 frames, print DA3002A7   [generate 91, prebake 28, instantiate 403, cook 74, probe 1569, probe-count 271, place 519, (frames) 237, finale 1, assists 5]
+before                 wall  4402 ms over 136 frames, print DA3002A7   [generate 165, prebake 0, instantiate 315, cook 146, probe 3009, place 400, (frames) 358, finale 1, assists 5]
+after (yield 12 ms)    wall  2559 ms over 130 frames, print DA3002A7   [generate 61, prebake 27, instantiate 146, cook 44, probe 1445, probe-count 245, place 339, (frames) 245, finale 1, assists 4]
+after (yield 50 ms)    wall  2722 ms over  39 frames, print DA3002A7   [generate 67, prebake 32, instantiate 183, cook 53, probe 1534, probe-count 253, place 379, (frames) 213, finale 1, assists 5]
+
+In the running game ('MW build took', loading screen to title, same machine): before 5.5-7.4 s, after 3.2-3.8 s.
+The shipped loader yields every 12 ms (12 ms gave 2.56-2.61 s here against 2.72-3.20 s at 50 ms).
+
+After the rebase onto main (course regenerated: 1599 stops, fingerprint 652e4c0e), same bench:
+before                 wall  3748 ms over 131 frames, print 22BBE791   (main's loader: Course.OldYields, Kit.Reference, no prebake)
+after (yield 12 ms)    wall  2593 ms over 135 frames, print 22BBE791   (both build fingerprint 652e4c0e: the same course)
+In the running game: 'MW build took 4.5s' from boot, loading screen to title, with other editors running alongside.
+
+RENDER — Wick on the hop halfway up each zone, 8 frames averaged (Dev/PhonePerf.cs, tools/perf.sh); ms is CPU+GPU with a readback.
+After the rebase: main's vortex wall, far junk, air motes, ocean, fog and beacon beams are drawn (Vista Lite and 2 beams on the Phone level).
+
+Phone at 2556 x 1179, render scale 0.75, small scenery culled at 70 m
+zone              node    ms   batches  setpass   draws  casters  tris(k)  lights
+ 1 z01_harbor        62    4.2      486       59     486      203     1369       4
+ 2 z02_rooftops     171    5.3      869       83     869      317      996       4
+ 3 z03_teatime      263    4.2      329       89     330      140      771       3
+ 4 z04_kites        411    5.1      358       61     358      144     1616       4
+ 5 z05_belfry       543    3.9      352       60     352      108     1573       5
+ 6 z06_library      684    4.0      328       57     328      117      659       4
+ 7 z07_carnival     797    4.5      331       64     331      122      620       4
+ 8 z08_cloudwood    900    4.3      444       68     444      137     1121       2
+ 9 z09_foundry     1005    5.8      394       69     394       98      794       5
+10 z10_aurora      1161    3.7      278       58     279      111     1103       3
+11 z11_mothglass   1309    3.4      293       70     293      122      587       3
+12 z12_starwell    1494    3.5      306       79     306       92      943       3
+mean 4.3 ms, most batches 869, most point lights 5 (budgets: under 450 batches, under 12 lights)
+
+Ultra at 1920 x 1080, render scale 1.00, small scenery culled at 180 m
+zone              node    ms   batches  setpass   draws  casters  tris(k)  lights
+ 1 z01_harbor        62    7.2     4193      103    4193     1967     4393       4
+ 2 z02_rooftops     171    7.4     3331      129    3331     1329     3955       4
+ 3 z03_teatime      263    6.2     1588      124    1588      914     2868       1
+ 4 z04_kites        411    6.7     3771      105    3771     2500     5723       4
+ 5 z05_belfry       543    7.5     2381      100    2381     1078     5062       5
+ 6 z06_library      684    6.0     1160      101    1160      357     1858       4
+ 7 z07_carnival     797    5.4     1430      118    1430      526     2224       4
+ 8 z08_cloudwood    900    6.2     2502      121    2502      868     4221       2
+ 9 z09_foundry     1005    8.2     3880      144    3880     2016     3875       5
+10 z10_aurora      1161    8.9     6938       99    6939     5982     8302       3
+11 z11_mothglass   1309    9.2     1288      108    1288      769     2337       3
+12 z12_starwell    1494    7.4     5476       96    5476     3957     5665       3
+mean 7.2 ms, most batches 6938, most point lights 5

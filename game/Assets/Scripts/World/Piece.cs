@@ -22,6 +22,7 @@ namespace MW
         public Bounds bounds;
         public List<Collider> colliders = new List<Collider>();
         public List<Renderer> renderers = new List<Renderer>();
+        public bool casting = true;         // phones turn this off for junk far from Wick (World.NearShadows)
         // per-mechanic state
         float stood, standTime, gone, sink, lastLand = -9, charge, fallVel, struck = -9, regrow = 1; bool falling, touched;
         Vector3 iciclePos, baseScale = Vector3.one; AudioSource loop; float emit;

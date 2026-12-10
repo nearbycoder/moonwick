@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace MW
@@ -7,7 +9,7 @@ namespace MW
     /// of them Wick can stand. Until a model exists, a plain stand-in shape of the right size takes its place.
     public static class Kit
     {
-        public const int ProbeLayer = 30;
+        public const int ProbeLayer = 30, SmallLayer = 8;   // Small: scenery that stops being drawn a little way off
         static readonly Dictionary<string, GameObject> cache = new Dictionary<string, GameObject>();
         static readonly Dictionary<Color, Material> stand = new Dictionary<Color, Material>();
         public static int Missing;
@@ -28,6 +30,12 @@ namespace MW
         }
 
         public static Piece Spawn(PieceDef def, Zone z, Transform parent, Vector3 pos, float yaw, float scale, bool collide, Rng rng)
+        {
+            LoadProf.Push("instantiate");
+            try { return SpawnInner(def, z, parent, pos, yaw, scale, collide, rng); }
+            finally { LoadProf.Pop(); }
+        }
+        static Piece SpawnInner(PieceDef def, Zone z, Transform parent, Vector3 pos, float yaw, float scale, bool collide, Rng rng)
         {
             var root = new GameObject(def.model);
             root.transform.SetParent(parent, false);
@@ -54,9 +62,12 @@ namespace MW
             {
                 piece.renderers.Add(r);
                 r.shadowCastingMode = def.role == Role.Deco ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+                if (def.role == Role.Deco) r.gameObject.layer = SmallLayer;
                 if (def.mech == Mech.MothGlass && !prefab) r.sharedMaterial = Resources.Load<Material>("MothGlassStandIn") ?? r.sharedMaterial;
             }
             if (collide && def.mech != Mech.Icicle)
+            {
+                LoadProf.Push("cook");
                 foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
                 {
                     if (!mf.sharedMesh) continue;
@@ -64,6 +75,8 @@ namespace MW
                     mc.sharedMesh = mf.sharedMesh;
                     piece.colliders.Add(mc);
                 }
+                LoadProf.Pop();
+            }
             if (z.index >= 8) Landmarks(piece);
             piece.bounds = WorldBounds(piece);
             return piece;
@@ -73,6 +86,7 @@ namespace MW
         // they read as landmarks in the dark. One boosted copy per material, shared, so batching survives.
         static readonly Dictionary<Material, Material> bright = new Dictionary<Material, Material>();
         static readonly System.Text.RegularExpressions.Regex glowy = new System.Text.RegularExpressions.Regex("flame|rivet|shard|sun|glow|lamp|ember|lightning|candle|bulb", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        // a brightened renderer leaves the Small cull layer: a landmark is meant to be seen from afar
         static void Landmarks(Piece piece)
         {
             foreach (var r in piece.renderers)
@@ -93,14 +107,14 @@ namespace MW
                     }
                     if (b) { mats[i] = b; changed = true; }
                 }
-                if (changed) r.sharedMaterials = mats;
+                if (changed) { r.sharedMaterials = mats; if (r.gameObject.layer == SmallLayer) r.gameObject.layer = 0; }
             }
         }
 
         static Transform StandInShape(PieceDef def, Zone z, Transform parent)
         {
             var g = GameObject.CreatePrimitive(def.prim == Prim.Box ? PrimitiveType.Cube : def.prim == Prim.Cyl ? PrimitiveType.Cylinder : PrimitiveType.Sphere);
-            Object.Destroy(g.GetComponent<Collider>());
+            Unsolid(g.GetComponent<Collider>());
             var holder = new GameObject("model").transform; holder.SetParent(parent, false);
             g.transform.SetParent(holder, false);
             Vector3 s = def.size; // W, D, H
@@ -130,8 +144,51 @@ namespace MW
 
         public struct Spot { public Vector3 p; public int around; public Collider on; }
 
+        /// Removes the collider a primitive comes with. While the course is being laid out, the removal waits for the
+        /// next 12-hop boundary instead of the end of the frame (where Destroy would do it): the course was tuned with
+        /// these spheres in the way until then, and this keeps it the same however the loader's frames fall.
+        public static readonly List<Collider> Leftovers = new List<Collider>(); public static bool Building;
+        public static void Unsolid(Collider c) { if (!c) return; if (Building) Leftovers.Add(c); else Object.Destroy(c); }
+        public static void ClearLeftovers() { foreach (var c in Leftovers) if (c) Object.DestroyImmediate(c); Leftovers.Clear(); Physics.SyncTransforms(); }
+
+        // ---------------------------------------------------------------- collision meshes, cooked ahead
+        struct BakeJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<EntityId> ids; public MeshColliderCookingOptions opts;
+            public void Execute(int i) => Physics.BakeMesh(ids[i], false, opts);
+        }
+        /// Cooks the collision data of every junk model at once on the job threads, before the course is laid out, so
+        /// each MeshCollider added later finds it ready (same mesh, same cooking options) instead of cooking on its own.
+        public static bool SkipPrebake;   // for timing the loader without it
+        public static int Prebake()
+        {
+            LoadProf.Push("prebake");
+            var meshes = new HashSet<Mesh>();
+            if (SkipPrebake) { LoadProf.Pop(); return 0; }
+            void Add(GameObject g) { if (!g) return; foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh && mf.sharedMesh.isReadable) meshes.Add(mf.sharedMesh); }
+            foreach (var z in Zones.All) foreach (var d in z.kit) Add(Load(z.id, d.model));
+            Add(Load(Zones.All[0].id, "lighthouse_base")); Add(Load(Zones.All[0].id, "crate_a"));
+            Add(Load(Zones.All[^1].id, "moon")); Add(Load(Zones.All[^1].id, "moon_wick"));
+            // the options a new MeshCollider cooks with, so the baked data matches
+            var probe = new GameObject("cooking options").AddComponent<MeshCollider>(); var opts = probe.cookingOptions; Object.DestroyImmediate(probe.gameObject);
+            var ids = new NativeArray<EntityId>(meshes.Count, Allocator.TempJob); int i = 0;
+            foreach (var m in meshes) ids[i++] = m.GetEntityId();
+            new BakeJob { ids = ids, opts = opts }.Schedule(ids.Length, 1).Complete();
+            ids.Dispose();
+            LoadProf.Pop();
+            return meshes.Count;
+        }
+
         /// Rains rays down on a piece and keeps the places with a flat, roomy top.
         public static List<Spot> Probe(Piece p, float spacing = .5f)
+        {
+            LoadProf.Push("probe");
+            try { return Reference ? ProbeOneByOne(p, spacing) : ProbeInner(p, spacing); }
+            finally { LoadProf.Pop(); }
+        }
+        /// The original probe, one ray at a time and every spot against every other. Kept to check the fast one against.
+        public static bool Reference;
+        static List<Spot> ProbeOneByOne(Piece p, float spacing)
         {
             var spots = new List<Spot>();
             if (p.colliders.Count == 0) return spots;
@@ -147,7 +204,6 @@ namespace MW
             for (int iz = 0; iz <= nz; iz++)
             {
                 var o = new Vector3(Mathf.Lerp(b.min.x + .15f, b.max.x - .15f, ix / (float)nx), top, Mathf.Lerp(b.min.z + .15f, b.max.z - .15f, iz / (float)nz));
-                // look down through the piece for every surface, not only the first (e.g. inside a cup)
                 Vector3 from = o; int guard = 0;
                 while (guard++ < 4 && Physics.Raycast(from, Vector3.down, out var hit, from.y - b.min.y + .5f, mask, QueryTriggerInteraction.Ignore))
                 {
@@ -164,6 +220,121 @@ namespace MW
                 foreach (var q in raw) if ((q.p - a.p).Flat().sqrMagnitude < r2 && Mathf.Abs(q.p.y - a.p.y) < .22f) n++;
                 spots.Add(new Spot { p = a.p, around = n, on = a.c });
             }
+            return spots;
+        }
+
+        // reused between probes, so a load doesn't churn the garbage collector
+        static Vector3[] bFrom = new Vector3[0]; static RaycastHit[] bFound = new RaycastHit[0]; static int[] bCount = new int[0], bStart = new int[0], bAlive = new int[0], bFlat = new int[0];
+        static bool[] bBlocked = new bool[0]; static Vector3[] rawP = new Vector3[0]; static Collider[] rawC = new Collider[0]; static int[] rawCol = new int[0];
+        static NativeArray<RaycastCommand> nCmds; static NativeArray<RaycastHit> nRes;
+        static void Grow<T>(ref T[] a, int n) { if (a.Length < n) a = new T[Mathf.NextPowerOfTwo(n)]; }
+        static void GrowNative(int n)
+        {
+            if (nCmds.IsCreated && nCmds.Length >= n) return;
+            if (nCmds.IsCreated) { nCmds.Dispose(); nRes.Dispose(); }
+            n = Mathf.NextPowerOfTwo(Mathf.Max(n, 1024));
+            nCmds = new NativeArray<RaycastCommand>(n, Allocator.Persistent); nRes = new NativeArray<RaycastHit>(n, Allocator.Persistent);
+        }
+        /// Frees the job buffers once the course is built.
+        public static void ProbeDone() { if (nCmds.IsCreated) { nCmds.Dispose(); nRes.Dispose(); } }
+
+        /// Casts rays[0..n) and writes the hits; many at once go to the job threads, a few are cast here.
+        public static int BatchMin = 96;
+        static void Cast(int n, QueryParameters q, int mask)
+        {
+            if (n >= BatchMin)
+            {
+                RaycastCommand.ScheduleBatch(nCmds.GetSubArray(0, n), nRes.GetSubArray(0, n), 32, 1).Complete();
+                return;
+            }
+            for (int k = 0; k < n; k++)
+            {
+                var c = nCmds[k];
+                nRes[k] = Physics.Raycast(c.from, c.direction, out var h, c.distance, mask, QueryTriggerInteraction.Ignore) ? h : default;
+            }
+        }
+
+        static List<Spot> ProbeInner(Piece p, float spacing)
+        {
+            var spots = new List<Spot>();
+            if (p.colliders.Count == 0) return spots;
+            var b = WorldBounds(p); p.bounds = b;
+            int[] layers = new int[p.colliders.Count];
+            for (int i = 0; i < p.colliders.Count; i++) { layers[i] = p.colliders[i].gameObject.layer; p.colliders[i].gameObject.layer = ProbeLayer; }
+            Physics.SyncTransforms();
+            int nx = Mathf.Clamp(Mathf.CeilToInt(b.size.x / spacing), 3, 40), nz = Mathf.Clamp(Mathf.CeilToInt(b.size.z / spacing), 3, 40);
+            float top = b.max.y + 1;
+            // Look down through the piece for every surface, not only the first (e.g. inside a cup): up to four rays deep
+            // per column, each depth cast for every column at once. The same rays in the same order as casting them one by
+            // one (ProbeOneByOne), so the course comes out the same.
+            int cols = (nx + 1) * (nz + 1), mask = 1 << ProbeLayer;
+            var q = new QueryParameters(mask, false, QueryTriggerInteraction.Ignore, false);
+            Grow(ref bFrom, cols); Grow(ref bFound, cols * 4); Grow(ref bCount, cols); Grow(ref bAlive, cols); Grow(ref bStart, cols + 1); Grow(ref bBlocked, cols * 4); Grow(ref bFlat, cols * 4);
+            GrowNative(cols * 4);
+            int alive = 0;
+            for (int ix = 0, j = 0; ix <= nx; ix++)
+                for (int iz = 0; iz <= nz; iz++, j++)
+                {
+                    bFrom[j] = new Vector3(Mathf.Lerp(b.min.x + .15f, b.max.x - .15f, ix / (float)nx), top, Mathf.Lerp(b.min.z + .15f, b.max.z - .15f, iz / (float)nz));
+                    bCount[j] = 0; bAlive[alive++] = j;
+                }
+            for (int depth = 0; depth < 4 && alive > 0; depth++)
+            {
+                for (int k = 0; k < alive; k++) { int j = bAlive[k]; nCmds[k] = new RaycastCommand(bFrom[j], Vector3.down, q, bFrom[j].y - b.min.y + .5f); }
+                Cast(alive, q, mask);
+                int keep = 0;
+                for (int k = 0; k < alive; k++)
+                {
+                    var h = nRes[k]; if (h.colliderEntityId == EntityId.None) continue;
+                    int j = bAlive[k]; bFound[j * 4 + bCount[j]++] = h; bFrom[j] = h.point + Vector3.down * .06f; bAlive[keep++] = j;
+                }
+                alive = keep;
+            }
+            // headroom over each flat hit
+            int flat = 0;
+            for (int j = 0; j < cols; j++) for (int d = 0; d < bCount[j]; d++) { int f = j * 4 + d; bBlocked[f] = false; if (bFound[f].normal.y > .82f) bFlat[flat++] = f; }
+            if (flat > 0)
+            {
+                for (int k = 0; k < flat; k++) nCmds[k] = new RaycastCommand(bFound[bFlat[k]].point + Vector3.up * .05f, Vector3.up, q, 1.7f);
+                Cast(flat, q, mask);
+                for (int k = 0; k < flat; k++) bBlocked[bFlat[k]] = nRes[k].colliderEntityId != EntityId.None;
+            }
+            // the standable spots, in column order (bStart[j] is where column j's spots begin)
+            int nRaw = 0; Grow(ref rawP, flat); Grow(ref rawC, flat); Grow(ref rawCol, flat);
+            for (int j = 0; j < cols; j++)
+            {
+                bStart[j] = nRaw;
+                for (int d = 0; d < bCount[j]; d++)
+                {
+                    int f = j * 4 + d; if (bFound[f].normal.y <= .82f || bBlocked[f]) continue;
+                    rawP[nRaw] = bFound[f].point; rawC[nRaw] = bFound[f].collider; rawCol[nRaw] = j; nRaw++;
+                }
+            }
+            bStart[cols] = nRaw;
+            for (int i = 0; i < p.colliders.Count; i++) p.colliders[i].gameObject.layer = layers[i];
+
+            // how roomy each spot is: the spots within 2.1 steps on the same level, found through the columns around it
+            LoadProf.Push("probe-count");
+            float r = spacing * 2.1f, r2 = r * r;
+            float dx = Mathf.Abs((b.size.x - .3f) / nx), dz = Mathf.Abs((b.size.z - .3f) / nz);
+            int kx = dx > 1e-4f ? Mathf.Min(nx, Mathf.CeilToInt(r / dx) + 1) : nx, kz = dz > 1e-4f ? Mathf.Min(nz, Mathf.CeilToInt(r / dz) + 1) : nz;
+            spots.Capacity = nRaw;
+            for (int a = 0; a < nRaw; a++)
+            {
+                Vector3 ap = rawP[a]; int n = 0, ax = rawCol[a] / (nz + 1), az = rawCol[a] % (nz + 1);
+                int x0 = Mathf.Max(0, ax - kx), x1 = Mathf.Min(nx, ax + kx), z0 = Mathf.Max(0, az - kz), z1 = Mathf.Min(nz, az + kz);
+                for (int ix = x0; ix <= x1; ix++)
+                {
+                    int c0 = ix * (nz + 1);
+                    for (int qi = bStart[c0 + z0], qe = bStart[c0 + z1 + 1]; qi < qe; qi++)
+                    {
+                        Vector3 qp = rawP[qi]; float ddx = qp.x - ap.x, ddz = qp.z - ap.z;
+                        if (new Vector3(ddx, 0, ddz).sqrMagnitude < r2 && Mathf.Abs(qp.y - ap.y) < .22f) n++;
+                    }
+                }
+                spots.Add(new Spot { p = ap, around = n, on = rawC[a] });
+            }
+            LoadProf.Pop();
             return spots;
         }
     }

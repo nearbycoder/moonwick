@@ -17,6 +17,9 @@ namespace MW
         public float fov = 62; public int shake = 1, fallZoom = 1;
         public int speed = 0, heat = 0, freeRecall = 0, nextStop = 0;  // assists: game speed 100/90/80/70%, heat x1/1.5/2
         public int autoQuality = 0;                                   // 1 once the first-run frame check has been done
+        // iteration 19: phones
+        public int battery = 0;                                       // battery saver: 30 frames a second
+        public int touchSize = 1, touchOpacity = 1;                   // touch buttons: small / medium / large, faint / normal / strong
     }
 
     [Serializable]
