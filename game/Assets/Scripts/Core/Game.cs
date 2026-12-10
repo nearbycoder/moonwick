@@ -298,19 +298,26 @@ namespace MW
             Music.I.Play("ending", false);
             Sfx.Ui("beacon_light", 1);
             rig.cinematic = true;
-            Vector3 top = course.moonWick.position;
-            rig.cinePos = top + (wick.transform.position - top).Flat().normalized * 9 + Vector3.up * 4; rig.cineLook = top + Vector3.up * 3;
-            // the wick catches, the moon fills with light
-            var flame = new GameObject("Moon flame").AddComponent<Light>(); flame.type = LightType.Point; flame.range = 60; flame.color = new Color(1, .7f, .4f); flame.transform.position = top + Vector3.up * 6.5f;
-            Fx.Burst(top + Vector3.up * 6, new Color(1, .7f, .3f), 120);
+            Vector3 top = course.moonWick.position, flameAt = top + Vector3.up * 6.2f;
+            Vector3 side = (wick.transform.position - top).Flat().normalized; if (side.sqrMagnitude < .1f) side = Vector3.right;
+            rig.cinePos = top + side * 8 + Vector3.up * 2.5f; rig.cineLook = flameAt;
+            // the wick catches: a flame, a halo, and the moon slowly filling with warm light
+            var flame = new GameObject("Moon flame").AddComponent<Light>(); flame.type = LightType.Point; flame.range = 90; flame.color = new Color(1, .72f, .42f); flame.transform.position = flameAt + Vector3.up;
+            var halo = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(halo.GetComponent<Collider>()); halo.transform.position = flameAt;
+            halo.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.4f, .5f) };
+            Fx.Burst(flameAt, new Color(1, .7f, .3f), 160);
             var mats = new List<Material>(); foreach (var r in course.moon.renderers) mats.AddRange(r.materials);
-            for (float t = 0; t < 7; t += Time.deltaTime)
+            for (float t = 0; t < 9; t += Time.deltaTime)
             {
-                float k = Mathf.SmoothStep(0, 1, t / 7);
-                flame.intensity = k * 30; Sky.I.moonLit = k;
-                foreach (var m in mats) if (m.HasProperty("_Emission")) m.SetColor("_Emission", new Color(1, .86f, .62f) * k * 1.6f);
+                float k = Mathf.SmoothStep(0, 1, t / 9);
+                flame.intensity = k * 40; Sky.I.moonLit = k;
+                halo.transform.localScale = Vector3.one * (.4f + k * 3.2f) * (1 + Mathf.Sin(t * 9) * .04f);
+                foreach (var m in mats) if (m.HasProperty("_Emission")) m.SetColor("_Emission", Color.Lerp(new Color(.55f, .6f, .8f) * .16f, new Color(1, .78f, .5f) * .42f, k));
                 if (t > 2.2f && t - Time.deltaTime <= 2.2f) Keeper.I.Say("end_1", 0);
-                rig.cinePos = top + Quaternion.Euler(0, t * 6, 0) * ((wick.transform.position - top).Flat().normalized * (9 + t * 5)) + Vector3.up * (4 + t * 3);
+                // pull back and around, level with the top so the sky fills the frame
+                float out_ = Mathf.SmoothStep(8, 46, t / 9);
+                rig.cinePos = top + Quaternion.Euler(0, t * 9, 0) * side * out_ + Vector3.up * (2.5f + t * .6f);
+                rig.cineLook = Vector3.Lerp(flameAt, top + Vector3.up * 2, t / 9);
                 yield return null;
             }
             yield return new WaitForSeconds(2.5f); Keeper.I.Say("end_2", 0);

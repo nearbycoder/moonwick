@@ -85,7 +85,7 @@ namespace MW
             var d = Save.Data;
             pages["credits"].transform.Find("Stats").GetComponent<Text>().text =
                 $"Climbed in {Clock(d.finishTime)}\nFalls {d.falls}   ·   fallen {d.fallen:0} m   ·   longest {d.biggest:0} m\nSea swims {d.seaFalls}   ·   recalls {d.recalls}   ·   embers left {d.embers}";
-            StartCoroutine(Roll(pages["credits"].transform.Find("Roll") as RectTransform));
+            StartCoroutine(Roll(pages["credits"].transform.Find("Mask/Roll") as RectTransform));
             Select(pages["credits"].transform.Find("Menu/Wander").gameObject);
         }
         public void ZoneCard(Zone z) { StopCoroutine(nameof(CardRoutine)); StartCoroutine(CardRoutine(z)); }
@@ -177,7 +177,7 @@ namespace MW
         IEnumerator Roll(RectTransform r)
         {
             float h = ((Text)r.GetComponent<Text>()).preferredHeight;
-            for (float y = -560; y < h + 560 && page == "credits"; y += Time.unscaledDeltaTime * 46) { r.anchoredPosition = new Vector2(0, y); yield return null; }
+            for (float y = -40; y < h + 1200 && page == "credits"; y += Time.unscaledDeltaTime * 55) { r.anchoredPosition = new Vector2(0, y); yield return null; }
         }
 
         // ---------------------------------------------------------------- pages
@@ -299,9 +299,9 @@ namespace MW
         {
             var p = Page("credits", false);
             var bg = Img("Back", p.transform, new Color(0, 0, 0, .55f)); Fill(bg.rectTransform, -200, -200);
-            var mask = Rect("Mask", p.transform, new Vector2(.5f, 0), new Vector2(.5f, 1)); mask.sizeDelta = new Vector2(1000, 0); mask.gameObject.AddComponent<RectMask2D>();
+            var mask = Rect("Mask", p.transform, new Vector2(.75f, 0), new Vector2(.75f, 1)); mask.sizeDelta = new Vector2(820, 0); mask.gameObject.AddComponent<RectMask2D>();
             var roll = Label(mask, CreditsText, sans, 30, Cream, TextAnchor.UpperCenter); roll.name = "Roll"; roll.lineSpacing = 1.2f; roll.supportRichText = true;
-            var rr = roll.rectTransform; rr.anchorMin = rr.anchorMax = new Vector2(.5f, 0); rr.pivot = new Vector2(.5f, 1); rr.sizeDelta = new Vector2(1000, 3000);
+            var rr = roll.rectTransform; rr.anchorMin = rr.anchorMax = new Vector2(.5f, 0); rr.pivot = new Vector2(.5f, 1); rr.sizeDelta = new Vector2(820, 3000);
             var stats = Label(p.transform, "", sans, 26, Dim, TextAnchor.LowerLeft); stats.name = "Stats"; Anchor(stats.rectTransform, new Vector2(0, 0), new Vector2(80, 210), new Vector2(900, 120), new Vector2(0, 0));
             var m = Menu(p.transform, new Vector2(0, 0), new Vector2(80, 170), new Vector2(0, 1));
             Btn(m, "Wander", "Keep wandering", () => Game.I.ContinueAfterEnding());
