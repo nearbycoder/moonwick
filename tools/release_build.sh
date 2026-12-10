@@ -4,9 +4,10 @@
 #   Moonwick-Mac.zip, Moonwick-Mac.dmg   signed with your Developer ID; notarized only if you pass --notarize PROFILE
 #   Moonwick-Windows.zip                 64-bit Windows, Mono
 #   Moonwick-Linux.tar.gz                64-bit Linux, Mono
+#   Moonwick-x86_64.AppImage             the same, as one file (needs mksquashfs: brew install squashfs)
 #   Moonwick-Android.apk                 arm64, IL2CPP, signed with the Moonwick release key
 #   Moonwick-iOS-Development.ipa         iPhone and iPad, IL2CPP, signed with the team's development profile
-#   iOS/                                 the Xcode project, for TestFlight and the App Store
+#   iOS/, Moonwick-iOS.zip               the Xcode project, for TestFlight and the App Store
 #   release.txt                          what was built, from which commit, with sizes and checksums
 #
 #   tools/release_build.sh [mac] [windows] [linux] [android] [ios] [--notarize PROFILE [--keychain KEYCHAIN]]
@@ -97,6 +98,21 @@ build_linux() {
   rm -rf "$OUT"/Linux/*DoNotShip
   # Everything under one Moonwick/ folder, owned by root, so `tar -xzf` neither spills files nor keeps this Mac's uid
   tar --uid 0 --gid 0 --uname root --gname root -s ',^\.,Moonwick,' -czf "$OUT/Moonwick-Linux.tar.gz" -C "$OUT/Linux" . || return 1
+  # The AppImage, made the way .github/workflows/build.yml makes it: an AppDir in squashfs behind AppImage's type-2 runtime
+  command -v mksquashfs >/dev/null || { echo "  [linux] no mksquashfs (brew install squashfs), so no AppImage"; return 1; }
+  local ai="$ROOT/build/appimage"; rm -rf "$ai/AppDir" "$ai/payload.squashfs"; mkdir -p "$ai"
+  cp -a "$OUT/Linux" "$ai/AppDir" && chmod +x "$ai/AppDir/Moonwick.x86_64"
+  printf '%s\n' '#!/bin/sh' 'HERE="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"' 'cd "$HERE" || exit 1' \
+    'exec "$HERE/Moonwick.x86_64" "$@"' > "$ai/AppDir/AppRun"
+  chmod +x "$ai/AppDir/AppRun"
+  printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Moonwick' 'Comment=Climb the junk of the world. Light the moon.' \
+    'Exec=Moonwick.x86_64' 'Icon=moonwick' 'Categories=Game;' 'Terminal=false' > "$ai/AppDir/moonwick.desktop"
+  cp site/img/icon.png "$ai/AppDir/moonwick.png"; cp site/img/icon.png "$ai/AppDir/.DirIcon"
+  [ -s "$ai/runtime-x86_64" ] || curl -fsSL -o "$ai/runtime-x86_64" \
+    https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 || return 1
+  mksquashfs "$ai/AppDir" "$ai/payload.squashfs" -root-owned -noappend -no-xattrs -comp gzip -b 131072 -quiet || return 1
+  cat "$ai/runtime-x86_64" "$ai/payload.squashfs" > "$OUT/Moonwick-x86_64.AppImage" && chmod +x "$OUT/Moonwick-x86_64.AppImage"
+  rm -rf "$ai/AppDir" "$ai/payload.squashfs"
 }
 
 build_android() {
@@ -122,6 +138,7 @@ build_ios() {
   local p="$ROOT/build/platforms/ios/game"
   rm -rf "$OUT/iOS"
   MW_OUT="$OUT" MW_TEAM="$TEAM" unity "$p" iOS Ios ios || return 1
+  (cd "$OUT" && zip -qry -X Moonwick-iOS.zip iOS) || return 1   # the Xcode project, as the website links it
   # The development profile for every app id on the team, made by Xcode. Without it there is only the Xcode project.
   local profile="" f
   for f in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.mobileprovision \
@@ -154,8 +171,8 @@ build_ios() {
 
 artifacts() {   # the downloads a target makes
   case "$1" in
-    mac) echo Moonwick-Mac.dmg Moonwick-Mac.zip ;;  windows) echo Moonwick-Windows.zip ;;  linux) echo Moonwick-Linux.tar.gz ;;
-    android) echo Moonwick-Android.apk ;;  ios) echo Moonwick-iOS-Development.ipa ;;
+    mac) echo Moonwick-Mac.dmg Moonwick-Mac.zip ;;  windows) echo Moonwick-Windows.zip ;;  linux) echo Moonwick-Linux.tar.gz Moonwick-x86_64.AppImage ;;
+    android) echo Moonwick-Android.apk ;;  ios) echo Moonwick-iOS.zip Moonwick-iOS-Development.ipa ;;
   esac
 }
 

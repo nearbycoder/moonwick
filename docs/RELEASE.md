@@ -1,6 +1,8 @@
 # Releasing Moonwick
 
-How the downloads are built, checked and signed. docs/PLAYBOOK.md has the longer story of how the earlier game shipped.
+How the downloads are built, checked and signed on a Mac, with the soundtrack and a signed Mac app. The file names are the
+ones the website links to (README, "Release a version"); `.github/workflows/build.yml` makes the unsigned ones on GitHub.
+docs/PLAYBOOK.md has the longer story of how the earlier game shipped.
 
 ## Build everything
 
@@ -14,9 +16,10 @@ tools/release_build.sh mac android          # just some
 | `Moonwick-Mac.dmg`, `Moonwick-Mac.zip` | Universal (arm64 + x86_64), Mono | Developer ID Application, hardened runtime. **Not notarized** unless you pass `--notarize PROFILE` |
 | `Moonwick-Windows.zip` | x86-64, Mono; the files sit at the zip's root (Explorer's Extract All makes the folder) | not signed |
 | `Moonwick-Linux.tar.gz` | x86-64, Mono, in one `Moonwick/` folder | not signed |
+| `Moonwick-x86_64.AppImage` | the same as one runnable file, made as `.github/workflows/build.yml` makes it (needs `brew install squashfs`) | not signed |
 | `Moonwick-Android.apk` | arm64, IL2CPP, Android 7.1+ | the Moonwick release key |
 | `Moonwick-iOS-Development.ipa` | iPhone and iPad, IL2CPP | the team's development profile (installs on its registered devices) |
-| `iOS/` | the Xcode project | for TestFlight and the App Store |
+| `iOS/`, `Moonwick-iOS.zip` | the Xcode project, and the same zipped for the website's download | for TestFlight and the App Store |
 | `release.txt` | commit, build number, sizes, SHA-256 of what this run built; older files left in Builds/ are listed apart, with their dates | |
 
 - The Mac app builds in `game/`. Every other platform builds in its own copy, `build/platforms/<target>/game`, so the Unity

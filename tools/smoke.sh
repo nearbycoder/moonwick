@@ -151,6 +151,9 @@ smoke_static() {
   check "Linux binary is ELF 64-bit x86-64" "file '$B/Linux/Moonwick.x86_64' | grep -q 'ELF 64-bit LSB.*x86-64'"
   check "Linux tarball holds the executable, UnityPlayer.so and the data" 'has "$tl" "Moonwick.x86_64$" && has "$tl" UnityPlayer.so && has "$tl" "Moonwick_Data/"' 
   check "Linux executable keeps its x bit" 'has "$tl" "^-rwx.*Moonwick.x86_64$"' 
+  local rt=$(( $(stat -f %z "$ROOT/build/appimage/runtime-x86_64" 2>/dev/null || echo 0) ))
+  check "AppImage is an x86-64 ELF with Moonwick inside" "file '$B/Moonwick-x86_64.AppImage' | grep -q 'ELF 64-bit LSB.*x86-64' && unsquashfs -o $rt -l '$B/Moonwick-x86_64.AppImage' > '$OUT/appimage.txt' 2>/dev/null; grep -qx 'squashfs-root/AppRun' '$OUT/appimage.txt' && grep -qx 'squashfs-root/Moonwick.x86_64' '$OUT/appimage.txt'"
+  check "iOS zip holds the Xcode project" "unzip -l '$B/Moonwick-iOS.zip' 2>/dev/null > '$OUT/ioszip.txt'; grep -q 'iOS/Unity-iPhone.xcodeproj/project.pbxproj' '$OUT/ioszip.txt'"
   check "Mac app has PlayerIcon.icns" "test -s '$B/Moonwick.app/Contents/Resources/PlayerIcon.icns'"
   check "Mac app's bundle id is $PKG" "[ \"\$(plutil -extract CFBundleIdentifier raw -o - '$B/Moonwick.app/Contents/Info.plist')\" = $PKG ]"
   check "Mac zip's app is signed and verifies" "rm -rf '$OUT/zipcheck' && mkdir -p '$OUT/zipcheck' && ditto -x -k '$B/Moonwick-Mac.zip' '$OUT/zipcheck' && codesign --verify --deep --strict '$OUT/zipcheck/Moonwick.app'"
