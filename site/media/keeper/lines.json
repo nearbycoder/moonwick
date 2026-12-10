@@ -1,0 +1,92 @@
+[
+ {
+  "key": "intro_1",
+  "text": "Up you go, Wick. The moon won’t light itself.",
+  "when": "When you set off"
+ },
+ {
+  "key": "fall_m_4",
+  "text": "Climbing is just falling with ambitions.",
+  "when": "After a medium fall"
+ },
+ {
+  "key": "fall_l_1",
+  "text": "Well. That was most of the afternoon.",
+  "when": "After a long fall"
+ },
+ {
+  "key": "fall_h_1",
+  "text": "Ah. Well. I’ll put the kettle on.",
+  "when": "After a huge fall"
+ },
+ {
+  "key": "fall_h_3",
+  "text": "From up there, that probably felt like a decision.",
+  "when": "After a huge fall"
+ },
+ {
+  "key": "fall_m_6",
+  "text": "The jump was fine. The landing was somewhere else.",
+  "when": "After a medium fall"
+ },
+ {
+  "key": "repeat_2",
+  "text": "That jump has your number.",
+  "when": "Same jump, third try"
+ },
+ {
+  "key": "zone_06",
+  "text": "The library. Quiet, please. Fall quietly.",
+  "when": "Arriving in the Drowned Library"
+ },
+ {
+  "key": "zone_10",
+  "text": "Ice. Your feet are tin. This will go badly.",
+  "when": "Arriving in Aurora Glasswind"
+ },
+ {
+  "key": "zone_07",
+  "text": "Halfway. This is where most give up. You’re not most. You’re a lamp.",
+  "when": "Halfway up"
+ },
+ {
+  "key": "beacon_2",
+  "text": "Lit. Your progress is safe. Your dignity isn’t.",
+  "when": "Lighting a beacon"
+ },
+ {
+  "key": "sea_1",
+  "text": "The sea gave you back. It didn’t want you either.",
+  "when": "Falling into the sea"
+ },
+ {
+  "key": "recall_1",
+  "text": "An ember spent. Nobody saw. I saw.",
+  "when": "Spending an ember"
+ },
+ {
+  "key": "idle_3",
+  "text": "Take your time. The moon’s not going anywhere. That’s the problem.",
+  "when": "Standing still too long"
+ },
+ {
+  "key": "fall_l_6",
+  "text": "There’s a kind of lamp that climbs again. Be that one.",
+  "when": "After a long fall"
+ },
+ {
+  "key": "fall_h_4",
+  "text": "My father fell off a ladder once. Two rungs. Never stopped talking about it. You’ve got stories now.",
+  "when": "After a huge fall"
+ },
+ {
+  "key": "quit_2",
+  "text": "Go on. I’ll keep the light on.",
+  "when": "When you quit"
+ },
+ {
+  "key": "end_3",
+  "text": "Well done, little light. Well done.",
+  "when": "At the very top"
+ }
+]
