@@ -31,6 +31,12 @@ namespace MW
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
         public readonly Dictionary<int, (Piece piece, Vector3 at)> assists = new Dictionary<int, (Piece, Vector3)>();
+        /// A short hash of the course's shape, made when it's built. Saves keep it, so a save from another version of
+        /// the generator is noticed and moved to a fair beacon instead of into thin air (see Game.CheckCourse).
+        public string Fingerprint;
+        /// Makes Build throw at once (also -mw-breakbuild), to test the screen that says the world couldn't be built.
+        public static bool Break;
+        public static readonly Color MoonCold = new Color(.55f, .6f, .8f) * .16f, MoonWarm = new Color(1, .78f, .5f) * .42f;
         Rng rng;
         readonly Dictionary<string, int> fails = new Dictionary<string, int>();
         // where we're leaving from: the spots of the piece we stand on, so each try can leave from the side it heads to
@@ -43,6 +49,7 @@ namespace MW
 
         public IEnumerator Build()
         {
+            if (Break || Args.Has("-mw-breakbuild")) throw new System.InvalidOperationException("the build was broken on purpose (-mw-breakbuild)");
             rng = new Rng(Seed);
             zoneRoots = new Transform[Zones.All.Count];
             for (int i = 0; i < zoneRoots.Length; i++) { zoneRoots[i] = new GameObject(Zones.All[i].id).transform; zoneRoots[i].SetParent(transform, false); }
@@ -111,6 +118,8 @@ namespace MW
             fromSpots = null;
             Finale();
             Assists();
+            Fingerprint = Hash();
+            Debug.Log($"MW FINGERPRINT {Fingerprint} hops {nodes.Count}");
             progress = 1;
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
@@ -312,9 +321,23 @@ namespace MW
 
         static Bounds Core(Bounds b) { var e = b.extents; return new Bounds(b.center, new Vector3(Mathf.Max(.2f, e.x * 1.3f - .3f), Mathf.Max(.2f, e.y * 1.5f - .2f), Mathf.Max(.2f, e.z * 1.3f - .3f))); }
 
+        /// An FNV-1a hash over the hop, beacon and ember counts and every landing to the centimetre. It reads the course
+        /// and never the random numbers, so making it can't change what gets built.
+        public string Hash()
+        {
+            uint h = 2166136261;
+            void Mix(int v) { for (int i = 0; i < 4; i++) { h ^= (uint)(v >> (i * 8)) & 0xFFu; h *= 16777619; } }
+            Mix(nodes.Count); Mix(beacons.Count); Mix(embers.Count);
+            foreach (var n in nodes) { var l = n.Land; Mix(Mathf.RoundToInt(l.x * 100)); Mix(Mathf.RoundToInt(l.y * 100)); Mix(Mathf.RoundToInt(l.z * 100)); }
+            return h.ToString("x8");
+        }
+
+        /// Every standable piece gets an id, its index in `pieces`, which saves use to find it again. Only the last piece
+        /// is ever taken back out (a stepping stone that blocks a hop), so the ids stay equal to the indexes.
         void Register(Piece p)
         {
             p.bounds = Kit.WorldBounds(p);
+            p.id = pieces.Count;
             taken.Add(p.bounds); pieces.Add(p);
         }
         void Kill(Piece p) { p.gameObject.SetActive(false); Object.Destroy(p.gameObject); Physics.SyncTransforms(); }
@@ -566,7 +589,7 @@ namespace MW
             }
             Register(moon);
             // a faint cold glow so the goal reads from far below; the ending fills it with warm light
-            foreach (var r in moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", new Color(.55f, .6f, .8f) * .16f);
+            foreach (var r in moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", MoonCold);
             var onShelf = NewNode(moon, z, Hop.Jump, shelf, shelf);
             AddBeacon(onShelf, spots, shelf.p);
 

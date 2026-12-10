@@ -27,6 +27,7 @@ namespace MW
         GameObject lastSelected;
 
         public bool CanUnpause => page == "pause" && Time.frameCount != pageFrame;
+        public string PageName => page;     // for tests
 
         void Awake()
         {
@@ -87,6 +88,17 @@ namespace MW
                 $"Climbed in {Clock(d.finishTime)}\nFalls {d.falls}   ·   fallen {d.fallen:0} m   ·   longest {d.biggest:0} m\nSea swims {d.seaFalls}   ·   recalls {d.recalls}   ·   embers left {d.embers}";
             StartCoroutine(Roll(pages["credits"].transform.Find("Mask/Roll") as RectTransform));
             Select(pages["credits"].transform.Find("Menu/Wander").gameObject);
+        }
+        /// When the world can't be built: say so plainly, show where the log is, and offer a way out instead of a loading
+        /// bar that never fills. The page is only made if it's needed.
+        public void Error(string message, string logPath)
+        {
+            if (!pages.ContainsKey("error")) BuildError();
+            var p = pages["error"].transform;
+            p.Find("Message").GetComponent<Text>().text = message;
+            p.Find("Log").GetComponent<Text>().text = string.IsNullOrEmpty(logPath) ? "" : "The log says why:\n" + logPath;
+            Show("error"); fade.color = new Color(0, 0, 0, 0);
+            var quit = p.Find("Menu/Quit"); if (quit) Select(quit.gameObject);
         }
         public void ZoneCard(Zone z) { StopCoroutine(nameof(CardRoutine)); StartCoroutine(CardRoutine(z)); }
         public void Toast(string s) { toasts.Enqueue(s); }
@@ -293,6 +305,17 @@ namespace MW
                 Row("Time climbing", Clock(d.time)) + Row("Highest", $"{d.best:0} m  ({Zones.At(d.best).name})") + Row("Beacons lit", $"{lit} of {all}") +
                 Row("Embers", d.embers.ToString()) + Row("Falls", d.falls.ToString()) + Row("Distance fallen", $"{d.fallen:0} m") +
                 Row("Longest fall", $"{d.biggest:0} m") + Row("Swims in the sea", d.seaFalls.ToString()) + Row("Recalls", d.recalls.ToString());
+        }
+
+        void BuildError()
+        {
+            var p = Page("error", false);
+            var bg = Img("Back", p.transform, Night); Fill(bg.rectTransform, -200, -200);
+            var t = Label(p.transform, "Moonwick", serif, 90, Dim, TextAnchor.MiddleCenter); Anchor(t.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 200), new Vector2(1200, 130));
+            var m = Label(p.transform, "", serif, 56, Cream, TextAnchor.MiddleCenter); m.name = "Message"; Anchor(m.rectTransform, new Vector2(.5f, .5f), new Vector2(0, 70), new Vector2(1400, 90));
+            var log = Label(p.transform, "", sans, 24, Dim, TextAnchor.UpperCenter); log.name = "Log"; Anchor(log.rectTransform, new Vector2(.5f, .5f), new Vector2(0, -10), new Vector2(1400, 80), new Vector2(.5f, 1));
+            var menu = Menu(p.transform, new Vector2(.5f, .5f), new Vector2(0, -130), new Vector2(.5f, .5f), TextAnchor.UpperCenter);
+            Btn(menu, "Quit", "Quit", Application.Quit);
         }
 
         void BuildCredits()

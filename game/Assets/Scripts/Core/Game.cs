@@ -20,6 +20,8 @@ namespace MW
         float saveTimer, streakNodes; int lastNode; float lastFallTime;
         readonly List<Vector3> recentFalls = new List<Vector3>();
         public bool testing;
+        public bool failed;                 // the course couldn't be built; the error page is up
+        bool rescan; float nextScan;        // TrackNode: look along the whole path after a spawn, a warp or a long fall
 
         public static void Create()
         {
@@ -50,8 +52,10 @@ namespace MW
 
             course = new GameObject("Course").AddComponent<Course>(); course.transform.SetParent(transform);
             float t0 = Time.realtimeSinceStartup;
-            yield return course.Build();
+            yield return Guarded(course.Build());
+            if (failed) yield break;
             Debug.Log($"MW build took {Time.realtimeSinceStartup - t0:0.0}s");
+            CheckCourse();
             for (int i = 0; i < course.beacons.Count; i++) course.beacons[i].SetLit(i <= Save.Data.beacon, false);
 
             var wg = new GameObject("Wick"); wick = wg.AddComponent<Wick>(); wg.AddComponent<WickRig>();
@@ -65,34 +69,168 @@ namespace MW
             ToTitle();
         }
 
-        void Spawn()
+        /// Steps a build by hand so an exception in it is caught: the player gets a page that says so, with the log's path
+        /// and a way out, instead of a loading bar that never fills.
+        public IEnumerator Guarded(IEnumerator build)
+        {
+            while (true)
+            {
+                bool more; object step = null;
+                try { more = build.MoveNext(); if (more) step = build.Current; }
+                catch (System.Exception e) { Fatal(e); more = false; }
+                if (!more) yield break;
+                yield return step;
+            }
+        }
+
+        void Fatal(System.Exception e)
+        {
+            failed = true;
+            Debug.LogError("MW FATAL the course didn't build: " + e);
+            ui.Error("The spire wouldn't stack.", Application.consoleLogPath);
+            Lock(false);
+        }
+
+        // ---------------------------------------------------------------- where Wick is, saved and restored
+
+        /// Puts Wick back where the save says: on the piece he stood on (wherever it has moved to by now), in the air
+        /// mid-fall with his speed, on the floor under a plain position, or, failing all that, at the last beacon.
+        public void Spawn()
         {
             var d = Save.Data;
-            if (d.started && d.pos != Vector3.zero) wick.Teleport(d.pos, d.yaw);
-            else { var n = course.nodes[0]; wick.Teleport(n.Land + Vector3.up * .05f, Face(n)); }
-            rig.Snap(wick.yaw);
-            UpdateZone(true);
+            CheckCourse();
+            Vector3 at; float yaw = d.yaw; bool fall = false;
+            if (!d.started) { var n = course.nodes[0]; at = n.Land + Vector3.up * .05f; yaw = Face(n); }
+            else if (d.piece >= 0 && OnPiece(d, out at)) { }
+            else if (d.airborne) { at = d.pos; fall = true; }
+            else if (d.pos != Vector3.zero) at = Floor(d.pos, ref yaw);
+            else { var b = LastBeacon(); at = b.Spawn; yaw = b.Face; }
+            Goto(at, yaw);
+            // the fall goes on, and it counts from where it began
+            if (fall) { wick.vel = d.vel; wick.fallTop = Mathf.Max(d.fallTop, at.y); }
         }
         static float Face(Node n) { var d = n.Depart - n.Land; return d.sqrMagnitude < .01f ? 0 : Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; }
 
+        /// The piece the save names, posed for now, and the saved spot on the part of it that was under Wick's feet.
+        bool OnPiece(SaveData d, out Vector3 at)
+        {
+            at = d.pos;
+            if (d.piece >= course.pieces.Count || !course.pieces[d.piece]) return false;
+            var p = course.pieces[d.piece];
+            p.Pose(World.T); Physics.SyncTransforms();
+            Transform t = d.part >= 0 && d.part < p.colliders.Count && p.colliders[d.part] ? p.colliders[d.part].transform : p.mover ? p.mover : p.transform;
+            at = t.TransformPoint(d.local) + Vector3.up * .03f;
+            // a save from another build of the course could name some other piece: trust it only near where it was
+            return (at - d.pos).sqrMagnitude < 30 * 30;
+        }
+
+        /// A standing save that isn't on a known piece: the floor under it, else the highest still stop below it within
+        /// 30 m, else the last beacon.
+        Vector3 Floor(Vector3 pos, ref float yaw)
+        {
+            ShowZones(Zones.At(pos.y).index); Physics.SyncTransforms();
+            // Wick may still be standing right there (Continue in the same session): keep him out of his own way
+            bool had = wick.cc.enabled; wick.cc.enabled = false;
+            bool floor = Physics.Raycast(pos + Vector3.up * .5f, Vector3.down, out var hit, 4, Wick.Mask, QueryTriggerInteraction.Ignore) && !Blocked(hit.point);
+            wick.cc.enabled = had;
+            if (floor) return hit.point + Vector3.up * .05f;
+            Node best = null; float by = float.MinValue;
+            foreach (var n in course.nodes)
+            {
+                if (n.piece && (n.piece.moving || n.piece.surface.bounce > 0)) continue;   // somewhere that won't move or throw you
+                var l = n.Land;
+                if (l.y <= pos.y + .1f && l.y > by && (l - pos).Flat().sqrMagnitude <= 30 * 30) { best = n; by = l.y; }
+            }
+            if (best != null) { yaw = Face(best); return best.Land + Vector3.up * .05f; }
+            var b = LastBeacon(); yaw = b.Face; return b.Spawn;
+        }
+        bool Blocked(Vector3 at)
+        {
+            foreach (var c in Physics.OverlapCapsule(at + Vector3.up * .35f, at + Vector3.up * .65f, .24f, Wick.Mask, QueryTriggerInteraction.Ignore)) if (c != wick.cc) return true;
+            return false;
+        }
+        Beacon LastBeacon() => course.beacons[Mathf.Clamp(Save.Data.beacon, 0, course.beacons.Count - 1)];
+
+        /// Moves Wick somewhere far. The zones around the spot wake first, so there's something there to stand on.
+        public void Goto(Vector3 at, float yaw)
+        {
+            ShowZones(Zones.At(at.y).index);
+            wick.Teleport(at, yaw); rig.Snap(wick.yaw);
+            zoneIndex = -1; UpdateZone(true); rescan = true;
+        }
+
+        /// Writes where Wick is into the save (Save.Write puts it on disk). On a piece it's kept relative to the part under
+        /// his feet, so moving junk carries it; in the air it's his position, speed and the top of the fall.
+        public void CaptureStand()
+        {
+            if (!wick || !course) return;
+            var d = Save.Data; Vector3 p = wick.transform.position;
+            d.yaw = wick.yaw; d.piece = d.part = -1; d.local = Vector3.zero; d.airborne = false; d.vel = Vector3.zero;
+            d.course = course.Fingerprint;
+            if (d.beacon >= 0 && d.beacon < course.beacons.Count) d.beaconY = course.beacons[d.beacon].transform.position.y;
+            // mid-warp, you're where it's taking you
+            if (warping && warpTo) { d.pos = warpTo.Spawn; d.yaw = warpTo.Face; d.fallTop = d.pos.y; return; }
+            d.pos = p; d.fallTop = p.y;
+            var g = wick.groundPiece;
+            if (wick.grounded && g && g.id >= 0 && wick.ground)
+            {
+                d.piece = g.id; d.part = g.colliders.IndexOf(wick.ground);
+                var t = d.part >= 0 ? wick.ground.transform : g.mover ? g.mover : g.transform;
+                d.local = t.InverseTransformPoint(p);
+            }
+            else if (!wick.grounded) { d.airborne = true; d.vel = wick.clambering ? Vector3.zero : wick.vel; d.fallTop = Mathf.Max(wick.fallTop, p.y); }
+        }
+
+        /// Saves remember the course they were made on. If the generator has changed since, positions and piece ids mean
+        /// nothing, so the climb goes on from the highest beacon of this course that's no higher than the one you'd lit.
+        /// Embers you hold carry over; the ones you took are back in their cages.
+        public bool CheckCourse()
+        {
+            var d = Save.Data;
+            if (string.IsNullOrEmpty(d.course) || !d.started) { d.course = course.Fingerprint; return false; }   // older saves: same course
+            if (d.course == course.Fingerprint) return false;
+            int pick = 0; float py = float.MinValue;
+            for (int i = 0; i < course.beacons.Count; i++) { float y = course.beacons[i].transform.position.y; if (y <= d.beaconY + .01f && y > py) { pick = i; py = y; } }
+            Debug.Log($"MW save migrated: course {d.course} -> {course.Fingerprint}, beacon {d.beacon} at {d.beaconY:0} m -> {pick} at {course.beacons[pick].transform.position.y:0} m, embers {d.embers}");
+            d.course = course.Fingerprint; d.beacon = pick; d.beaconY = course.beacons[pick].transform.position.y;
+            d.emberTaken.Clear(); d.piece = d.part = -1; d.airborne = false; d.pos = Vector3.zero;
+            for (int i = 0; i < course.beacons.Count; i++) course.beacons[i].SetLit(i <= pick, false);
+            foreach (var e in course.embers) e.gameObject.SetActive(true);
+            return true;
+        }
+
+        // ---------------------------------------------------------------- title, climb, pause
+
         public void ToTitle()
         {
+            if (warpRoutine != null)
+            {
+                // a warp cut short still arrives, and the screen comes back from black
+                StopCoroutine(warpRoutine); warpRoutine = null;
+                if (warping && warpTo) Goto(warpTo.Spawn, warpTo.Face);
+                warping = false; warpTo = null; StartCoroutine(Unfade());
+            }
             state = State.Title; Time.timeScale = 1; wick.frozen = true;
             rig.cinematic = true;
             Music.I.Play("title");
             ui.Title();
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
         }
+        // waits out a fade the stopped warp may have left running, then clears it
+        IEnumerator Unfade() { yield return new WaitForSecondsRealtime(.4f); yield return ui.Fade(0, .3f); }
 
         public void Begin(bool fresh)
         {
             if (fresh)
             {
-                Save.Reset();
+                Save.Reset(); ResetSession();
                 for (int i = 0; i < course.beacons.Count; i++) course.beacons[i].SetLit(false, false);
                 foreach (var e in course.embers) e.gameObject.SetActive(true);
                 Spawn();
             }
+            // back where the save says: the junk kept moving while the title was up
+            else if (Save.Data.started) Spawn();
+            if (ended) wandering = true;      // back from the credits by way of the title
             bool resumed = Save.Data.started;
             Save.Data.started = true;
             course.beacons[0].SetLit(true, false); if (Save.Data.beacon < 0) Save.Data.beacon = 0;
@@ -102,6 +240,18 @@ namespace MW
             zoneIndex = -1; UpdateZone(false);
             if (!resumed) Keeper.I.Say("intro_1", 2, true);
             else Keeper.I.Say("resume", 4);
+        }
+
+        /// A new climb in the same session starts clean: the moon goes dark again and the ending can play again.
+        public void ResetSession()
+        {
+            if (endRoutine != null) { StopCoroutine(endRoutine); endRoutine = null; }
+            ended = wandering = wasAtMoon = false; node = 0; streakNodes = 0; recentFalls.Clear();
+            if (endFlame) Destroy(endFlame.gameObject);
+            if (endHalo) Destroy(endHalo);
+            endFlame = null; endHalo = null;
+            if (Sky.I) Sky.I.moonLit = 0;
+            if (course.moon) foreach (var r in course.moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", Course.MoonCold);
         }
 
         public static void Lock(bool on)
@@ -123,15 +273,16 @@ namespace MW
             UpdateZone(false);
             TrackNode();
             Save.Data.best = Mathf.Max(Save.Data.best, wick.transform.position.y);
-            // saved where you stand
+            // saved where you are, on the ground or not: quitting mid-fall doesn't undo the fall
             saveTimer += dt;
-            if (saveTimer > 4 && wick.grounded && wick.groundTime > .5f && !testing)
-            {
-                saveTimer = 0; Save.Data.pos = wick.transform.position; Save.Data.yaw = wick.yaw; Save.Write();
-            }
+            // (not mid-clamber: he's hanging off a ledge he's about to stand on, and would wake falling from it)
+            if (saveTimer > 4 && !testing && !wick.clambering) { saveTimer = 0; CaptureStand(); Save.Write(); }
             if (wick.idle > 75) { if (Keeper.I.Say("idle", 30, false)) wick.idle = 0; }
-            // the end
-            if (course.moonWick && (wick.transform.position - course.moonWick.position).Flat().magnitude < 3.2f && wick.transform.position.y > course.moonWick.position.y - 2) StartCoroutine(Ending());
+            // the end, once a climb; wandering back to the wick after the credits just shows how it went
+            bool atMoon = course.moonWick && (wick.transform.position - course.moonWick.position).Flat().magnitude < 3.2f && wick.transform.position.y > course.moonWick.position.y - 2;
+            if (atMoon && !ended) endRoutine = StartCoroutine(Ending());
+            else if (atMoon && wandering && !wasAtMoon) MoonStats();
+            wasAtMoon = atMoon;
         }
 
         /// The title drifts round the spire at the height you've climbed to, so it shows where you left off.
@@ -151,7 +302,8 @@ namespace MW
             state = on ? State.Paused : State.Play;
             Time.timeScale = on ? 0 : 1;
             AudioListener.pause = false;
-            if (on) { ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
+            // a save written from the pause menu (a settings change) carries where you are now
+            if (on) { CaptureStand(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
             else { ui.Hud(); Lock(true); }
         }
 
@@ -162,7 +314,7 @@ namespace MW
             if (zoneIndex >= 0 && z.index != zoneIndex && Mathf.Abs(wick.transform.position.y - (z.index > zoneIndex ? z.y0 : Zones.All[zoneIndex].y0)) < 3) return;
             if (z.index == zoneIndex) return;
             zoneIndex = z.index;
-            for (int i = 0; i < course.zoneRoots.Length; i++) course.zoneRoots[i].gameObject.SetActive(Mathf.Abs(i - z.index) <= 1 || i == course.zoneRoots.Length - 1 && z.index >= 9);
+            ShowZones(z.index);
             Music.I.Play(z.music); Music.I.Ambience(z.ambience);
             if (silent) return;
             bool first = (Save.Data.zonesSeen & (1 << z.index)) == 0;
@@ -174,21 +326,39 @@ namespace MW
                 Keeper.I.Say("zone_" + (z.index + 1).ToString("00"), 6, true);
             }
         }
+        /// Only the zones next to you are awake (and the moon from the storm up).
+        void ShowZones(int zi)
+        {
+            for (int i = 0; i < course.zoneRoots.Length; i++) course.zoneRoots[i].gameObject.SetActive(Mathf.Abs(i - zi) <= 1 || i == course.zoneRoots.Length - 1 && zi >= 9);
+        }
 
-        /// Which stop on the path Wick is nearest to: for tutorials, streaks and the bot.
+        /// Which stop on the path Wick is nearest to: for tutorials, streaks and the bot. It looks near the last one; when
+        /// nothing's there (after a resume, a warp or a long fall) it looks along the whole path, at most twice a second.
         void TrackNode()
         {
             if (!wick.grounded) return;
+            var nodes = course.nodes;
             Vector3 p = wick.transform.position; float best = 9; int bi = node;
-            for (int i = Mathf.Max(0, node - 40); i < Mathf.Min(course.nodes.Count, node + 40); i++)
+            bool full = rescan;
+            if (!full)
             {
-                float d = (course.nodes[i].Land - p).sqrMagnitude; if (d < best) { best = d; bi = i; }
+                for (int i = Mathf.Max(0, node - 40); i < Mathf.Min(nodes.Count, node + 40); i++)
+                {
+                    float d = (nodes[i].Land - p).sqrMagnitude; if (d < best) { best = d; bi = i; }
+                }
+                full = best >= 9 && Time.time >= nextScan;
+            }
+            if (full)
+            {
+                rescan = false; nextScan = Time.time + .5f;
+                for (int i = 0; i < nodes.Count; i++) { float d = (nodes[i].Land - p).sqrMagnitude; if (d < best) { best = d; bi = i; } }
             }
             if (bi != node)
             {
-                if (bi > node) { streakNodes += bi - node; if (streakNodes >= 14) { streakNodes = 0; Keeper.I.Say("streak", 25, false, .35f); } }
+                // a jump found by the long look (a resume, a warp) isn't a streak
+                if (bi > node && !full) { streakNodes += bi - node; if (streakNodes >= 14) { streakNodes = 0; Keeper.I.Say("streak", 25, false, .35f); } }
                 node = bi;
-                var next = node + 1 < course.nodes.Count ? course.nodes[node + 1] : null;
+                var next = node + 1 < nodes.Count ? nodes[node + 1] : null;
                 if (next != null)
                 {
                     if (next.hop == Hop.Puff) Keeper.I.Say("tut_puff", 3, true);
@@ -198,11 +368,14 @@ namespace MW
             }
         }
 
+        // ---------------------------------------------------------------- falls, beacons, embers
+
         void OnLanded(float fall, Vector3 at)
         {
             if (fall < 8 || state != State.Play) return;
             var d = Save.Data;
             d.falls++; d.fallen += fall; d.biggest = Mathf.Max(d.biggest, fall); streakNodes = 0;
+            var rec = Save.Records; if (!In.Bot) { rec.falls++; rec.fallen += fall; rec.biggest = Mathf.Max(rec.biggest, fall); }   // the bot's falls aren't yours
             recentFalls.Add(at); if (recentFalls.Count > 4) recentFalls.RemoveAt(0);
             int same = 0; foreach (var r in recentFalls) if ((r - at).sqrMagnitude < 36) same++;
             if (same >= 3 && Keeper.I.Say("repeat", 10, false, .8f)) { recentFalls.Clear(); return; }
@@ -222,10 +395,10 @@ namespace MW
             b.SetLit(true, true);
             if (b.index > Save.Data.beacon)
             {
-                Save.Data.beacon = b.index;
+                Save.Data.beacon = b.index; Save.Data.beaconY = b.transform.position.y;
                 ui.Toast("Beacon lit");
                 if (b.index > 0) Keeper.I.Say("beacon", 20, false, .55f);
-                Save.Data.pos = wick.transform.position; Save.Data.yaw = wick.yaw; Save.Write();
+                CaptureStand(); Save.Write();
             }
         }
 
@@ -237,17 +410,19 @@ namespace MW
             Sfx.Ui("ember_pickup", .9f); Fx.Burst(e.transform.position, new Color(1, .55f, .2f), 30);
             ui.Toast("Ember  ×" + Save.Data.embers);
             Keeper.I.Say("ember", 15, false, .5f);
-            Save.Write();
+            // embers are often grabbed mid-jump: the save takes the jump with it, so quitting can't keep the ember and undo the risk
+            CaptureStand(); Save.Write();
         }
 
-        /// Spend an ember to go back to the highest lit beacon.
+        /// Spend an ember to go back to the highest lit beacon. Not while a warp is under way, so one press spends one ember.
         public bool Recall()
         {
             var d = Save.Data;
+            if (warping || state != State.Play) return false;
             if (d.embers <= 0) { Keeper.I.Say("no_embers", 2); return false; }
             if (d.beacon < 0 || d.beacon >= course.beacons.Count) return false;
+            if (!Warp(course.beacons[d.beacon], "recall", "recall")) return false;
             d.embers--; d.recalls++;
-            StartCoroutine(Warp(course.beacons[d.beacon], "recall", "recall"));
             return true;
         }
 
@@ -255,32 +430,40 @@ namespace MW
         public void Sea()
         {
             if (state != State.Play || warping) return;
-            Save.Data.seaFalls++;
             float from = wick.fallTop; int pick = 0;
             for (int i = 0; i <= Mathf.Min(Save.Data.beacon, course.beacons.Count - 1); i++) if (course.beacons[i].transform.position.y <= from + 2) pick = i;
+            if (!Warp(course.beacons[pick], "respawn", "sea")) return;
+            Save.Data.seaFalls++;
             Sfx.Ui("splash", 1);
-            StartCoroutine(Warp(course.beacons[pick], "respawn", "sea"));
         }
 
-        bool warping;
-        IEnumerator Warp(Beacon b, string sound, string line)
+        bool warping; Beacon warpTo; Coroutine warpRoutine;
+        /// Fades out, moves Wick to a beacon and fades back. One at a time, and only while playing.
+        bool Warp(Beacon b, string sound, string line)
         {
-            warping = true; wick.frozen = true;
+            if (warping || state != State.Play || !b) return false;
+            warping = true; warpTo = b;
+            warpRoutine = StartCoroutine(WarpTo(b, sound, line));
+            return true;
+        }
+        IEnumerator WarpTo(Beacon b, string sound, string line)
+        {
+            wick.frozen = true;
             Sfx.Ui(sound, .9f);
             yield return ui.Fade(1, .35f);
-            wick.Teleport(b.Spawn, b.Face); rig.Snap(wick.yaw);
+            Goto(b.Spawn, b.Face); warpTo = null;
             wick.heat = Wick.HeatMax;
-            UpdateZone(true); zoneIndex = -1; UpdateZone(true);
             yield return new WaitForSecondsRealtime(.15f);
             wick.frozen = false; warping = false;
             yield return ui.Fade(0, .5f);
             Keeper.I.Say(line, 6, false, .8f);
-            Save.Data.pos = wick.transform.position; Save.Data.yaw = wick.yaw; Save.Write();
+            CaptureStand(); Save.Write();
+            warpRoutine = null;
         }
 
         public void SaveAndQuit(bool toDesktop)
         {
-            if (wick.grounded) { Save.Data.pos = wick.transform.position; Save.Data.yaw = wick.yaw; }
+            CaptureStand();
             Save.Write();
             Time.timeScale = 1;
             Keeper.I.Say("quit", 1);
@@ -288,12 +471,23 @@ namespace MW
             ToTitle();
         }
 
-        bool ended;
+        // ---------------------------------------------------------------- the end
+
+        bool ended, wandering, wasAtMoon;   // wandering: the credits have rolled and you chose to keep climbing about
+        Coroutine endRoutine; Light endFlame; GameObject endHalo;
         IEnumerator Ending()
         {
             if (ended) yield break;
             ended = true; state = State.Ending; wick.frozen = true; Lock(false);
-            Save.Data.finished = true; if (Save.Data.finishTime <= 0) Save.Data.finishTime = Save.Data.time; Save.Write();
+            var d = Save.Data;
+            d.finished = true;
+            if (d.finishTime <= 0)
+            {
+                d.finishTime = d.time;
+                var rec = Save.Records; rec.completions++;
+                if (rec.bestTime <= 0 || d.finishTime < rec.bestTime) rec.bestTime = d.finishTime;
+            }
+            CaptureStand(); Save.Write();
             ui.Clear();
             Music.I.Play("ending", false);
             Sfx.Ui("beacon_light", 1);
@@ -302,8 +496,8 @@ namespace MW
             Vector3 side = (wick.transform.position - top).Flat().normalized; if (side.sqrMagnitude < .1f) side = Vector3.right;
             rig.cinePos = top + side * 8 + Vector3.up * 2.5f; rig.cineLook = flameAt;
             // the wick catches: a flame, a halo, and the moon slowly filling with warm light
-            var flame = new GameObject("Moon flame").AddComponent<Light>(); flame.type = LightType.Point; flame.range = 90; flame.color = new Color(1, .72f, .42f); flame.transform.position = flameAt + Vector3.up;
-            var halo = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(halo.GetComponent<Collider>()); halo.transform.position = flameAt;
+            var flame = endFlame = new GameObject("Moon flame").AddComponent<Light>(); flame.type = LightType.Point; flame.range = 90; flame.color = new Color(1, .72f, .42f); flame.transform.position = flameAt + Vector3.up;
+            var halo = endHalo = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(halo.GetComponent<Collider>()); halo.transform.position = flameAt;
             halo.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.4f, .5f) };
             Fx.Burst(flameAt, new Color(1, .7f, .3f), 160);
             var mats = new List<Material>(); foreach (var r in course.moon.renderers) mats.AddRange(r.materials);
@@ -312,7 +506,7 @@ namespace MW
                 float k = Mathf.SmoothStep(0, 1, t / 9);
                 flame.intensity = k * 40; Sky.I.moonLit = k;
                 halo.transform.localScale = Vector3.one * (.4f + k * 3.2f) * (1 + Mathf.Sin(t * 9) * .04f);
-                foreach (var m in mats) if (m.HasProperty("_Emission")) m.SetColor("_Emission", Color.Lerp(new Color(.55f, .6f, .8f) * .16f, new Color(1, .78f, .5f) * .42f, k));
+                foreach (var m in mats) if (m.HasProperty("_Emission")) m.SetColor("_Emission", Color.Lerp(Course.MoonCold, Course.MoonWarm, k));
                 if (t > 2.2f && t - Time.deltaTime <= 2.2f) Keeper.I.Say("end_1", 0);
                 // pull back and around, level with the top so the sky fills the frame
                 float out_ = Mathf.SmoothStep(8, 46, t / 9);
@@ -326,7 +520,20 @@ namespace MW
             ui.Credits();
         }
 
-        public void ContinueAfterEnding() { ended = false; state = State.Play; wick.frozen = false; rig.cinematic = false; rig.Snap(wick.yaw); ui.Hud(); Lock(true); wick.Teleport(course.beacons[^1].Spawn, wick.yaw); }
+        /// Back at the lit wick after the credits: no second ending, just how the climb went.
+        void MoonStats()
+        {
+            var d = Save.Data;
+            ui.Toast($"The moon is lit  ·  {Ui.Clock(d.finishTime)}");
+            ui.Toast($"{d.falls} falls  ·  {d.fallen:0} m fallen");
+        }
+
+        public void ContinueAfterEnding()
+        {
+            if (endRoutine != null) { StopCoroutine(endRoutine); endRoutine = null; }
+            wandering = true; state = State.Play; wick.frozen = false; rig.cinematic = false; ui.Hud(); Lock(true);
+            var b = course.beacons[^1]; Goto(b.Spawn, b.Face);
+        }
 
         public void ApplySettings()
         {
@@ -337,8 +544,8 @@ namespace MW
         }
 
         public void StopRumble() { UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0, 0); }
-        void OnApplicationQuit() { StopRumble(); if (state == State.Play && wick && wick.grounded && !testing) { Save.Data.pos = wick.transform.position; Save.Data.yaw = wick.yaw; Save.Write(); } }
-        void OnApplicationPause(bool p) { if (p && state == State.Play) { Save.Write(); Pause(true); } }
+        void OnApplicationQuit() { StopRumble(); if ((state == State.Play || state == State.Paused) && wick && !testing) { CaptureStand(); Save.Write(); } }
+        void OnApplicationPause(bool p) { if (p && (state == State.Play || state == State.Paused) && wick) { CaptureStand(); Save.Write(); if (state == State.Play) Pause(true); } }
     }
 
     /// Graphics levels: Ultra, High, Medium, Low on computers; Phone on phones and tablets.

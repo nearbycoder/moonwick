@@ -12,6 +12,7 @@ namespace MW
     public class Piece : MonoBehaviour
     {
         public PieceDef def; public Zone zone; public int node = -1;
+        public int id = -1;                 // index in Course.pieces, set by Course.Register; saves name pieces by it
         public Surface surface = new Surface();
         public Transform model, mover;      // model: the imported mesh; mover: the transform the mechanic moves
         public bool moving;                 // Wick should ride it
@@ -133,6 +134,10 @@ namespace MW
             stood = Mathf.Max(0, stood - dt);
             Volume(dt);
         }
+
+        /// Puts a moving piece where its mechanic has it at time t, so a resumed save stands on the piece where it is now
+        /// rather than where it rested while the course was built.
+        public void Pose(float t) { if (moving && mover) Tick(t, 0); }
 
         static float Smooth(float x) => x * x * (3 - 2 * x);
         public Transform[] flaps; public Vector3[] flapAxes; public Quaternion[] flapRest;
