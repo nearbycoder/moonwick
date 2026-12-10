@@ -26,6 +26,7 @@ namespace MW
         public Zone zone;
         public Vector3 extForce;              // wind, horn blasts this frame
         public float updraft;                 // lift this frame
+        public float hotAirAt = -9;           // last time we were in an updraft's hot air
         public float lanternRadius = 4.5f;
         public bool justLanded; public float landSpeed;
         public bool puffedThisJump, floatedThisJump;

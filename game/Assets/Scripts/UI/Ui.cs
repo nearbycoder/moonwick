@@ -159,6 +159,7 @@ namespace MW
             if (t < 14) tip = pad ? "Left stick to walk  ·  right stick to look  ·  A to jump" : tch ? "Left thumb to walk  ·  right thumb to look  ·  the lantern button to jump" : "WASD to walk  ·  mouse to look  ·  Space to jump";
             else if (t < 30 && !w.puffedThisJump && d.falls < 3) tip = $"Press {jump} again in the air for an ember puff";
             else if (t < 48) tip = $"Hold {jump} while falling to float on your lantern";
+            if (Time.time - w.hotAirAt < .2f && !In.Jump && d.seaFalls + d.falls < 400) tip = $"Hold {jump} in the hot air to rise on it";
             hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 ? 1 : 0, Time.unscaledDeltaTime * 1.5f);
             if (tip != null) hint.text = tip;
         }

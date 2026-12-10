@@ -172,13 +172,13 @@ namespace MW
                 if (roll < pFloat) { hop = Hop.Float; gap = rng.Range(4.8f, 5.6f + 2.0f * d); dy = rng.Range(-2.6f, -.6f); }
                 else if (roll < pFloat + pPuff) { hop = Hop.Puff; gap = rng.Range(2.6f, 3.2f + 1.5f * d); dy = rng.Range(0f, Mathf.Min(2.4f, 1.3f + .9f * d)); }
                 // a tall step: jump and clamber up the lip
-                else if (roll < pFloat + pPuff + pClimb) { hop = Hop.Jump; gap = rng.Range(.6f, 1.3f); dy = rng.Range(1.6f, 2.2f + .3f * d); }
+                else if (roll < pFloat + pPuff + pClimb) { hop = Hop.Jump; gap = rng.Range(.6f, 1.3f); dy = rng.Range(1.5f, 1.9f + .3f * d); }
                 else { hop = Hop.Jump; gap = rng.Range(.9f, 1.5f + 1.6f * d); dy = rng.Range(-.2f, Mathf.Min(1.5f, .8f + .8f * d)); }
                 // a jump up can't also be long
                 if (hop == Hop.Jump && dy > 1.1f) gap = Mathf.Min(gap, dy > 1.6f ? 1.3f : 2.2f);
                 if (hop == Hop.Puff && dy > 1.6f) gap = Mathf.Min(gap, 3.4f);
             }
-            if (lowG > 0) { gap *= 1.3f; if (hop is Hop.Jump or Hop.Puff) dy *= 1.5f; }
+            if (lowG > 0) { gap *= 1.3f; if (hop is Hop.Jump or Hop.Puff && dy < 1.45f) dy *= 1.5f; }
         }
 
         static Vector3 Dir(Vector2 h) => new Vector3(h.x, 0, h.y).normalized;
@@ -232,6 +232,8 @@ namespace MW
                 p.transform.position += shift; Physics.SyncTransforms();
                 for (int i = 0; i < sp.Count; i++) { var s = sp[i]; s.p += shift; sp[i] = s; }
                 near.p += shift; p.bounds = Kit.WorldBounds(p);
+                // a clamber needs a wall to grab: thin and rounded pieces only take hops you can jump onto outright
+                if (hop == Hop.Jump && near.p.y - dep.y > 1.45f && Clamberable(p, near.p, dep) == false) { Fail("thin"); Kill(p); continue; }
                 if (!Free(p, dep, near.p, hop)) { Kill(p); continue; }
                 Register(p); usedDepart = dep;
                 piece = p; land = near; spots = sp;
@@ -262,6 +264,12 @@ namespace MW
             int mask = Wick.Mask;
             var col = Physics.OverlapCapsule(to + Vector3.up * .4f, to + Vector3.up * 2.2f, .35f, mask, QueryTriggerInteraction.Ignore);
             foreach (var c in col) if (!p.colliders.Contains(c)) { Fail("headroom"); return false; }
+            // going up onto a spot behind a rim (a boat's floor, a pot's inside): the lip would block the clamber
+            if (to.y - from.y > .6f)
+            {
+                Vector3 back = (from - to).Flat().normalized;
+                if (Physics.SphereCast(to + Vector3.up * .55f, .22f, back, out var rim, 1.6f, mask, QueryTriggerInteraction.Ignore) && p.colliders.Contains(rim.collider)) { Fail("rim"); return false; }
+            }
             // the arc of the jump is clear (checked as two straight legs over the top)
             float apex = Mathf.Max(from.y, to.y) + (hop == Hop.Bounce || hop == Hop.Lift ? 1.0f : 1.6f);
             Vector3 mid = Vector3.Lerp(from, to, .5f).WithY(apex);
@@ -271,6 +279,20 @@ namespace MW
                 foreach (var h in hits) if (!p.colliders.Contains(h.collider) && Vector3.Distance(h.point, from) > 1.2f) { var hp = Piece.Of(h.collider); Fail("arc:" + (hp == null ? "?" : hp == nodes[^1].piece ? "prev" : hp.def.role.ToString())); return false; }
             }
             return true;
+        }
+
+        /// Is there a near-vertical face under the landing lip, at chest height of someone jumping from the departure?
+        bool Clamberable(Piece p, Vector3 land, Vector3 from)
+        {
+            Vector3 dir = (land - from).Flat().normalized;
+            Physics.SyncTransforms();
+            for (float h = .3f; h <= 1.1f; h += .4f)
+            {
+                Vector3 o = new Vector3(from.x, land.y - h, from.z);
+                if (Physics.SphereCast(o, .12f, dir, out var hit, (land - from).Flat().magnitude + .3f, Wick.Mask, QueryTriggerInteraction.Ignore)
+                    && p.colliders.Contains(hit.collider) && hit.normal.y < .5f && Vector3.Dot(hit.normal, dir) < -.4f) return true;
+            }
+            return false;
         }
 
         static Bounds Core(Bounds b) { var e = b.extents; return new Bounds(b.center, new Vector3(Mathf.Max(.2f, e.x * 1.3f - .3f), Mathf.Max(.2f, e.y * 1.5f - .2f), Mathf.Max(.2f, e.z * 1.3f - .3f))); }

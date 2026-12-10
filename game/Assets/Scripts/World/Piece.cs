@@ -181,8 +181,13 @@ namespace MW
             if (mech == Mech.Updraft)
             {
                 Vector3 d = p - volBase;
+                // the hot air only carries you if you hold your lantern up into it (hold jump); it fills the lantern too
                 if (d.y > -.5f && d.y < volHeight && d.Flat().sqrMagnitude < volRadius * volRadius)
-                    w.updraft = Mathf.Max(w.updraft, 52f * (1 - Mathf.Clamp01((d.y - volHeight * .7f) / (volHeight * .3f))));
+                {
+                    w.hotAirAt = Time.time;
+                    w.heat = Mathf.Min(Wick.HeatMax, w.heat + dt * 1.5f);
+                    if (In.Jump && w.stun <= 0) w.updraft = Mathf.Max(w.updraft, 52f * (1 - Mathf.Clamp01((d.y - volHeight * .7f) / (volHeight * .3f))));
+                }
             }
             else if (mech == Mech.Horn)
             {

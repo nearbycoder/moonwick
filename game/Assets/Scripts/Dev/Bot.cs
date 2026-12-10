@@ -20,12 +20,14 @@ namespace MW
         readonly List<int> failed = new List<int>();
         readonly Dictionary<string, int[]> byZone = new Dictionary<string, int[]>();
 
+        public static bool Verbose; public static int From = -1, To = -1; public static string Out; public static bool Running;
         IEnumerator Start()
         {
+            Running = true;
             In.Bot = true;
             Time.captureDeltaTime = 1 / 60f; Application.targetFrameRate = -1; QualitySettings.vSyncCount = 0;
             var g = Game.I; var c = g.course; var w = g.wick;
-            int a = (int)Args.F("-mw-from", 0), b = (int)Args.F("-mw-to", c.nodes.Count - 1); tries = (int)Args.F("-mw-tries", 4);
+            int a = From >= 0 ? From : (int)Args.F("-mw-from", 0), b = To >= 0 ? To : (int)Args.F("-mw-to", c.nodes.Count - 1); tries = (int)Args.F("-mw-tries", 4);
             b = Mathf.Min(b, c.nodes.Count - 1);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int i = a; i < b; i++)
@@ -49,10 +51,10 @@ namespace MW
             foreach (var kv in byZone) sum.AppendLine($"  {kv.Key,-14} {kv.Value[0]}/{kv.Value[1]}");
             sum.AppendLine("  failed: " + string.Join(", ", failed));
             Debug.Log(sum.ToString());
-            string path = Args.Get("-mw-out", Path.Combine(Application.persistentDataPath, "bot.txt"));
+            string path = Out ?? Args.Get("-mw-out", Path.Combine(Application.persistentDataPath, "bot.txt"));
             File.WriteAllText(path, sum + "\n" + log);
             Debug.Log("MW BOT wrote " + path);
-            In.Bot = false;
+            In.Bot = false; Running = false;
             if (Args.Has("-mw-quit")) Application.Quit();
         }
 
@@ -89,8 +91,13 @@ namespace MW
                         if (rideOnly)
                         {
                             // walk into the bounce or the updraft and let it throw us
-                            if (!w.grounded && p.y > dep.y + .3f) phase = Phase.Air;
-                            if (from.piece.def.mech == Mech.Updraft && t > .1f && !pressed) { In.Jump = In.JumpDown = true; pressed = true; }
+                            if (!w.grounded && p.y > dep.y + .3f) { phase = Phase.Air; t = 0; }
+                            if (from.piece.def.mech == Mech.Updraft)
+                            {
+                                // walk into the column and hold the lantern up
+                                Vector3 c = (from.piece.volBase - p).Flat(); In.Move = c.magnitude > .3f ? new Vector2(c.x, c.z).normalized : Vector2.zero;
+                                if (t > .1f) { In.Jump = true; In.JumpDown = !pressed; pressed = true; }
+                            }
                         }
                         else if (t >= jumpAt || !w.grounded)
                         {
@@ -99,8 +106,15 @@ namespace MW
                         if (t > 4) { why = "never left"; phase = Phase.Done; }
                         break;
                     case Phase.Air:
-                        Air(w, p, d, wdir);
-                        if (w.grounded && t > .15f)
+                        if (from.piece && from.piece.def.mech == Mech.Updraft && p.y < target.y + 1.2f && w.vel.y > -2 && t < 4)
+                        {
+                            // ride the column up until we're above the next piece
+                            Vector3 c = (from.piece.volBase - p).Flat(); In.Move = c.magnitude > .3f ? new Vector2(c.x, c.z) * .6f : Vector2.zero; In.Jump = true;
+                        }
+                        else Air(w, p, d, wdir);
+                        // trampolines and bells throw you straight back up: touching one is arriving
+                        if (to.piece && to.piece.def.mech is Mech.Bounce or Mech.Bell && w.groundPiece == to.piece && t > .15f) { ok = true; phase = Phase.Done; }
+                        else if (w.grounded && t > .15f)
                         {
                             if (w.groundPiece && w.groundPiece == to.piece) { ok = true; phase = Phase.Done; }
                             else if (p.y >= target.y - .4f && (p - target).Flat().magnitude < 2.5f) { ok = true; phase = Phase.Done; }
@@ -116,6 +130,7 @@ namespace MW
                         break;
                 }
                 closest = phase == Phase.Air ? Mathf.Min(closest, d) : closest;
+                if (Verbose && Time.frameCount % 15 == 0) Debug.Log($"MW BOTV {phase} t{t:0.00} p{p} tgt{target} g{w.grounded} on {(w.groundPiece ? w.groundPiece.def.model : "-")} v{w.vel} slide{w.sliding} clamb{w.clambering} heat{w.heat:0.0}");
                 yield return null;
             }
             closest = 99;
