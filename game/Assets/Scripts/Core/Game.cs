@@ -442,12 +442,12 @@ namespace MW
             return true;
         }
 
-        /// The sea gives you back at the highest beacon you'd lit below where your fall began, never higher.
+        /// The sea gives you back a beacon below the highest one you'd lit under where your fall began (Course.SeaBeacon).
         public void Sea()
         {
             if (state != State.Play || warping) return;
-            float from = wick.fallTop; int pick = 0;
-            for (int i = 0; i <= Mathf.Min(Save.Data.beacon, course.beacons.Count - 1); i++) if (course.beacons[i].transform.position.y <= from + 2) pick = i;
+            // the highest lit beacon you fell from, then one more back (Course.SeaBeacon): the sea costs more than a fall
+            float from = wick.fallTop; int pick = course.SeaBeacon(Mathf.Min(Save.Data.beacon, course.beacons.Count - 1), from);
             if (!Warp(course.beacons[pick], "respawn", "sea")) return;
             Save.Data.seaFalls++;
             Sfx.Ui("splash", 1);

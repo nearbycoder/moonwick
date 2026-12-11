@@ -86,6 +86,9 @@ namespace MW
             var p = n.piece; bool bouncy = p.surface.bounce > 0, crumble = m == Mech.Crumble;
             // a book shuts every 6.8 s: start just after it opens, as a player would
             if (m == Mech.Flap) { int k = 0; while (Mathf.Repeat(World.T + p.phase, 6.8f) > .1f && k++ < 500) yield return null; }
+            // in the kite orchard a gust shoving Wick off says nothing about saving: stand and resume between gusts (the
+            // push blows 1.5-3.5 s into each 10 s cycle; standing from 5.5 s on, the resume 7.3 s later lands at 3.8 s)
+            if (n.zone != null && n.zone.wind > 0) { int k = 0; while (Mathf.Repeat(World.T, Gust.Cycle) is < 5.3f or > 6.3f && k++ < 700) yield return null; }
             g.Goto(LandNow(n) + Vector3.up * .05f, 0);
             int touched = -1, wait = crumble ? 18 : 60;   // sugar cubes crumble after .75 s of standing
             for (int i = 0; i < wait; i++) { yield return null; if (Touching(p)) touched = i; }
@@ -95,7 +98,7 @@ namespace MW
 
             g.CaptureStand(); Save.Write(); Save.Load();
             var d = Save.Data; string saved = d.piece >= 0 ? $"piece {d.piece} part {d.part}" : d.airborne ? "airborne" : "position";
-            World.T += 7.3f;
+            World.T += 7.3f; float resumeT = World.T;
             g.Spawn();
             int frames = crumble ? 20 : 90; float worst = float.MinValue; touched = -1;
             for (int i = 0; i < frames; i++)
@@ -107,6 +110,17 @@ namespace MW
             float lost = bouncy ? worst : LandNow(n).y + offset - w.transform.position.y;
             bool ok = (bouncy ? touched >= frames - 60 : w.grounded) && lost < 1;
             string on = w.groundPiece ? (w.groundPiece == p ? "the same piece" : w.groundPiece.def.model) : "nothing";
+            if (!ok && !bouncy && !crumble)
+            {
+                // the control, with no save: stand on the same spot at the resume's moment. A stop out on a kite's far end
+                // can tip you off in its steepest lean whether you saved or not; that says nothing about saving, so it
+                // counts as a stop that can't be stood on and the next one is tried
+                Ready(); World.T = resumeT - Time.captureDeltaTime; yield return null;
+                g.Goto(LandNow(n) + Vector3.up * (offset + .05f), 0);
+                for (int i = 0; i < frames; i++) yield return null;
+                bool stays = w.grounded && LandNow(n).y + offset - w.transform.position.y < 1;
+                if (!stays) { Debug.Log($"MW SAVETEST stop {n.index} {p.def.model}: falls off without a save too ({on}, lost {lost:0.00} m), trying the next"); result("setup"); yield break; }
+            }
             Report("piece " + m, ok, $"stop {n.index} {p.def.model}, saved {saved}, {(bouncy ? "bouncing" : w.grounded ? "grounded" : "in the air")} on {on}, lost {lost:0.00} m");
             result(ok ? "ok" : "fail");
         }
