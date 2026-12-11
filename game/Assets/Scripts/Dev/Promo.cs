@@ -81,6 +81,8 @@ namespace MW
                 Node a = list[ia], b = list[ib];
                 yield return Pose(a);
                 for (int k = 1; k < 5 && !g.wick.grounded && ia + k < list.Count; k++) { a = list[ia + k]; yield return Pose(a); }
+                // boxed in (crystals, walls): walk on to a stop with a clear view, for a few stops at most
+                for (int k = 1; k < 8 && ia + k < list.Count && !(g.wick.grounded && HeroSpot(a, out _, out _)); k++) { a = list[ia + k]; yield return Pose(a); }
                 yield return Hero(a, id + "_hero");
                 yield return Hero(a, id + "_tall", 1080, 1920);
                 yield return Pose(b);
@@ -133,6 +135,15 @@ namespace MW
         /// Just behind, beside and below Wick, looking past him up the climb.
         IEnumerator Hero(Node n, string name, int ww = 0, int hh = 0)
         {
+            HeroSpot(n, out var pos, out var look);
+            Place(pos, look, 54);
+            yield return new WaitForSeconds(.6f);
+            Grab(name, ww > 0 ? ww : W, hh > 0 ? hh : H, false);
+        }
+
+        /// Just behind and below Wick, looking up the climb. False when every candidate spot is boxed in.
+        static bool HeroSpot(Node n, out Vector3 pos, out Vector3 look)
+        {
             var g = Game.I; var w = g.wick; var c = g.course;
             Vector3 p = w.transform.position, head = p + Vector3.up * .9f;
             var next = n.index + 2 < c.nodes.Count ? c.nodes[n.index + 2] : n;
@@ -140,11 +151,9 @@ namespace MW
             Vector3 up = (next.Land - p);
             var tries = new[] { -fwd * 3.4f + right * 1.4f + Vector3.down * .3f, -fwd * 3.4f - right * 1.4f + Vector3.down * .3f,
                                 -fwd * 2.8f + right * 2.2f + Vector3.up * .4f, -fwd * 2.8f - right * 2.2f + Vector3.up * .4f, -fwd * 2.2f + Vector3.up * 1.2f };
-            Vector3 pos = Clear(head, tries);
-            Vector3 look = head + fwd * 5 + Vector3.up * (1.3f + Mathf.Clamp(up.y, 0, 6) * .3f);
-            Place(pos, look, 54);
-            yield return new WaitForSeconds(.6f);
-            Grab(name, ww > 0 ? ww : W, hh > 0 ? hh : H, false);
+            look = head + fwd * 5 + Vector3.up * (1.3f + Mathf.Clamp(up.y, 0, 6) * .3f);
+            pos = Clear(head, tries, look);
+            return cleared;
         }
 
         /// In front of Wick, a little above, so you can see his face and the drop behind him.
@@ -170,10 +179,24 @@ namespace MW
             Grab(name, W, H, false);
         }
 
-        static Vector3 Clear(Vector3 from, Vector3[] offsets)
+        /// The first camera spot that Wick can be seen from and that can see what it looks at: the way out from his head
+        /// is open, and so is the view from the spot to the look point (a crystal right in front of the lens counts).
+        static bool cleared;
+        static Vector3 Clear(Vector3 from, Vector3[] offsets, Vector3? look = null)
         {
+            cleared = true;
             foreach (var o in offsets)
-                if (!Physics.SphereCast(from, .3f, o.normalized, out _, o.magnitude + .3f, Wick.Mask, QueryTriggerInteraction.Ignore)) return from + o;
+            {
+                if (Physics.SphereCast(from, .3f, o.normalized, out _, o.magnitude + .3f, Wick.Mask, QueryTriggerInteraction.Ignore)) continue;
+                Vector3 pos = from + o;
+                if (look.HasValue)
+                {
+                    Vector3 d = look.Value - pos; float len = d.magnitude;
+                    if (len > .5f && Physics.SphereCast(pos, .2f, d / len, out _, Mathf.Min(len, 6), Wick.Mask, QueryTriggerInteraction.Ignore)) continue;
+                }
+                return pos;
+            }
+            cleared = false;
             return from + offsets[0].normalized * 1.2f;
         }
 
