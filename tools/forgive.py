@@ -39,7 +39,10 @@ idx = list(range(len(zones)))
 print(f"overall mean s {st.mean(r['s'] for r in rows):.3f}; Spearman(zone, 1-s) = {spearman(idx, [1 - m for m in means]):.3f}")
 if len(means) >= 12: print(f"z12 mean {means[11]:.3f} vs z10 {means[9]:.3f} ({'below' if means[11] < means[9] else 'NOT below'})")
 f3 = [r['s'] for r in rows if 1 <= r['k'] <= 3]; l3 = [r['s'] for r in rows if 0 <= r['toBeacon'] <= 2 and r['k'] > 3]
-if f3 and l3: print(f"sawtooth: first 3 hops after a beacon {st.mean(f3):.3f}, last 3 before one {st.mean(l3):.3f}, diff {st.mean(f3) - st.mean(l3):+.3f}")
+# the crux run: the three hops that end on a beacon (k is 0 on the hop that lands on one; the CSV's crux column marks the run)
+cr = [r['s'] for r in rows if r['crux'] == '1']
+if f3 and l3: print(f"sawtooth: first 3 hops after a beacon {st.mean(f3):.3f}, two before one {st.mean(l3):.3f}, diff {st.mean(f3) - st.mean(l3):+.3f}")
+if f3 and cr: print(f"sawtooth: first 3 hops after a beacon {st.mean(f3):.3f}, crux run (last 3 into one) {st.mean(cr):.3f}, diff {st.mean(f3) - st.mean(cr):+.3f}")
 print("by kind:")
 for k in sorted({r['hop'] for r in rows}):
     kr = [r['s'] for r in rows if r['hop'] == k]

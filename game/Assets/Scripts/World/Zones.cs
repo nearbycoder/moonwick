@@ -273,7 +273,15 @@ namespace MW
                 P("telescope", Role.Deco, Surf.Metal, 3, 6, 4), P("orrery_ring", Role.Special, Surf.Metal, 12, 12, .5f, Prim.Cyl, Mech.Spin).W(.5f),
                 P("planet_small", Role.Step, Surf.Stone, 3, 3, 3, Prim.Sphere).W(.9f),
             });
+            Routes(z);
             return z;
+        }
+
+        /// What each zone asks of you. Difficulty rises evenly from the harbour (.08) to the Starwell (.905); Course.cs
+        /// shapes it inside each beacon segment.
+        static void Routes(List<Zone> z)
+        {
+            foreach (var zone in z) zone.difficulty = .08f + .075f * zone.index;
         }
     }
 }

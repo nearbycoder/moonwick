@@ -14,6 +14,8 @@ namespace MW
         public Vector3 Land => landOn ? landOn.TransformPoint(landLocal) : landLocal;
         public Vector3 Depart => departOn ? departOn.TransformPoint(departLocal) : departLocal;
         public int beacon = -1; public float gap, dy;
+        public bool crux; public string seq;           // the hop before a beacon; the zone sequence this hop is part of
+        public Vector3 landAt, departAt;               // where Land and Depart were when the course was laid out
     }
 
     /// Builds the whole spire from a fixed seed. It knows how far Wick can jump, so it lays a main path of reachable hops
@@ -78,7 +80,8 @@ namespace MW
             n0.departOn = Anchor(start, land); n0.departLocal = n0.departOn ? n0.departOn.InverseTransformPoint(depart) : depart;
             HarbourDressing(z0);
 
-            int sinceBeacon = 0, sinceEmber = 0, built = 0;
+            int sinceEmber = 0, built = 0;
+            float segT = 0; int segK = 0, cruxLeft = 0;   // estimated seconds and hops since the last beacon; crux run-in
             for (int zi = 0; zi < Zones.All.Count; zi++)
             {
                 var z = Zones.All[zi];
@@ -88,15 +91,34 @@ namespace MW
                     float y = nodes[^1].Land.y;
                     if (y >= z.y1 && inZone > 4) break;
                     float prog = Mathf.Clamp01((y - z.y0) / (z.y1 - z.y0));
-                    float d = Mathf.Clamp01(z.difficulty + prog * .22f - (inZone < 6 ? .15f : 0));
-                    bool first = inZone == 0, wantBeacon = !first && sinceBeacon >= 16 && prog < .92f;
+                    bool first = inZone == 0;
+                    // a beacon about every BeaconSeconds of climbing: the three hops before it are the crux, the three after
+                    // it a breather. Near the top of a zone the next zone's first beacon ends the segment instead.
+                    float rise = inZone > 8 ? (y - zoneStartY) / inZone : .75f, left = (z.y1 - y) / Mathf.Max(.2f, rise);
+                    // about 100 s a segment, but 5-8 beacons in every zone: long zones get longer segments
+                    float perHop = inZone > 8 ? zoneT / inZone : HopGuess, zoneEst = zoneT + left * perHop;
+                    // (the moon's two beacons count towards the last zone)
+                    float most = zi == Zones.All.Count - 1 ? 5.4f : 7.6f, least = zi == Zones.All.Count - 1 ? 3.6f : 5.8f;
+                    float segTarget = inZone > 8 ? Mathf.Clamp(BeaconSeconds, zoneEst / most, zoneEst / least) : BeaconSeconds;
+                    // no crux beacon that would leave a stub of a segment before the next zone's first one
+                    if (!first && cruxLeft == 0 && segK >= 6 && (left - 3) * perHop > .5f * segTarget && segT + 3 * perHop >= segTarget) cruxLeft = 3;
+                    if (!first && cruxLeft == 0 && segK >= 6 && left <= 3.5f && left > 0) cruxLeft = Mathf.Max(1, Mathf.CeilToInt(left));
+                    bool crux = cruxLeft == 1, wantBeacon = crux && left > 2.5f && (left - 1) * perHop > .35f * segTarget;
+                    float d = Mathf.Clamp01(z.difficulty + prog * DiffRamp + (segK < 3 ? -.25f : 0) + (cruxLeft > 0 ? .2f : 0));
                     var prev = nodes[^1];
                     var def = PickDef(z, first || wantBeacon, prev, inZone);
                     // how do we get there?
                     Hop hop; float gap, dy;
-                    PlanHop(z, prev, d, first, out hop, out gap, out dy);
+                    PlanHop(z, prev, d, first, crux, cruxLeft > 0, def.mech, out hop, out gap, out dy);
                     headingDir = NextHeading(depart, headingDir, z);
-                    if (!Place(def, z, depart, headingDir, gap, dy, hop, out var piece, out var landSpot, out var pspots, true))
+                    bool placed = Place(def, z, depart, headingDir, gap, dy, hop, out var piece, out var landSpot, out var pspots, true);
+                    // no room for that hop: plan another (a long leap that won't fit is often fine a little shorter or lower)
+                    for (int again = 0; !placed && again < 2; again++)
+                    {
+                        PlanHop(z, prev, d, first, crux, cruxLeft > 0, def.mech, out hop, out gap, out dy);
+                        placed = Place(def, z, depart, headingDir, gap, dy, hop, out piece, out landSpot, out pspots, true);
+                    }
+                    if (!placed)
                     {
                         // try a plain hop with an easy piece before giving up on this step
                         def = PickDef(z, true, prev, inZone); hop = Hop.Jump; gap = 1.4f; dy = .4f;
@@ -110,9 +132,16 @@ namespace MW
                         prev.departOn = Anchor(prev.piece, dspot); prev.departLocal = prev.departOn ? prev.departOn.InverseTransformPoint(usedDepart) : usedDepart;
                     }
                     var node = NewNode(piece, z, hop, landSpot, landSpot);
-                    node.gap = gap; node.dy = dy;
-                    inZone++; sinceBeacon++; sinceEmber++; built++;
-                    if (first || wantBeacon) { AddBeacon(node, pspots, landSpot.p); sinceBeacon = 0; }
+                    node.gap = gap; node.dy = dy; node.crux = cruxLeft > 0;   // the crux run: the last three hops into a beacon
+                    if (first) { zoneStartY = landSpot.p.y; zoneT = 0; zoneBias = 0; }
+                    // steer the zone's mean success (by Predict) onto its place on the curve
+                    if (!first && hop is not (Hop.Bounce or Hop.Lift))
+                        zoneBias = Mathf.Clamp(zoneBias + BiasGain * (ZoneMean(zi) - Predict(z, hop, gap, dy, piece.def.mech)), -.35f, .25f);
+                    float hs = HopSeconds(hop, gap, prev.piece, piece);
+                    inZone++; sinceEmber++; built++; segK++; segT += hs; zoneT += hs;
+                    if (cruxLeft > 0) cruxLeft--;
+                    if (first || wantBeacon) { AddBeacon(node, pspots, landSpot.p); if (!(first && zi == 0)) segLog.Add(segT);   // (the harbour's own beacon is one hop back)
+                         segT = 0; segK = 0; cruxLeft = 0; }
                     // where we leave from
                     var nextDir = NextHeadingPeek(landSpot.p, headingDir, z);
                     var dep = PickDepart(pspots, landSpot, Dir(nextDir), piece.def.role == Role.Big ? 5.5f : 3.5f);
@@ -137,6 +166,8 @@ namespace MW
             }
             fromSpots = null;
             LoadProf.Push("finale"); Finale(); LoadProf.Pop();
+            foreach (var n in nodes) { n.landAt = n.Land; n.departAt = n.Depart; }
+            LogBeacons();
             LoadProf.Push("assists"); Assists(); LoadProf.Pop();
             LoadProf.Push("icicles"); Icicles(); LoadProf.Pop();
             Fingerprint = Hash();
@@ -205,9 +236,19 @@ namespace MW
             return list[^1];
         }
 
-        void PlanHop(Zone z, Node prev, float d, bool first, out Hop hop, out float gap, out float dy)
+        void PlanHop(Zone z, Node prev, float d, bool first, bool crux, bool hard, Mech to, out Hop hop, out float gap, out float dy)
         {
-            float lowG = z.gravity < 25 ? 1 : 0;
+            // a hop the table says most players would fail is rolled again, unless it's the crux
+            for (int roll = 0; ; roll++)
+            {
+                PlanHop1(z, prev, d, first, crux, hard, to, out hop, out gap, out dy);
+                if (crux || roll >= 4 || hop is Hop.Bounce or Hop.Lift || Predict(z, hop, gap, dy, to) >= .4f) break;
+                rerolls++;
+            }
+        }
+
+        void PlanHop1(Zone z, Node prev, float d, bool first, bool crux, bool hard, Mech to, out Hop hop, out float gap, out float dy)
+        {
             var pm = prev.piece ? prev.piece.def.mech : Mech.None;
             if (pm is Mech.Bounce or Mech.Bell)
             {
@@ -220,19 +261,142 @@ namespace MW
             else
             {
                 float roll = rng.Value;
-                float pFloat = first ? 0 : Mathf.Max(0, d - .3f) * .2f, pPuff = first ? 0 : .12f + .25f * d, pClimb = first ? 0 : .12f + .1f * d;
-                if (roll < pFloat) { hop = Hop.Float; gap = rng.Range(4.8f, 5.6f + 2.0f * d); dy = rng.Range(-2.6f, -.6f); }
-                else if (roll < pFloat + pPuff) { hop = Hop.Puff; gap = rng.Range(2.6f, 3.2f + 1.5f * d); dy = rng.Range(0f, Mathf.Min(2.4f, 1.3f + .9f * d)); }
-                // a tall step: jump and clamber up the lip
-                else if (roll < pFloat + pPuff + pClimb) { hop = Hop.Jump; gap = rng.Range(.6f, 1.3f); dy = rng.Range(1.5f, 1.9f + .3f * d); }
-                else { hop = Hop.Jump; gap = rng.Range(.9f, 1.5f + 1.6f * d); dy = rng.Range(-.2f, Mathf.Min(1.5f, .8f + .8f * d)); }
-                // a jump up can't also be long
-                if (hop == Hop.Jump && dy > 1.1f) gap = Mathf.Min(gap, dy > 1.6f ? 1.3f : 2.2f);
-                if (hop == Hop.Puff && dy > 1.6f) gap = Mathf.Min(gap, 3.4f);
+                // plain short jumps are near-certain whatever the zone (you can always puff), so harder ground has fewer of them
+                float pFloat = first ? 0 : Mathf.Max(0, d - .3f) * .2f, pPuff = first ? 0 : .12f + .55f * d, pClimb = first ? 0 : .12f + .15f * d;
+                // the run into a beacon is mostly lantern work and tall clambers; the crux hop itself rolls again for a puff or float
+                if (hard) { pFloat = Mathf.Max(0, d - .2f) * .3f; pPuff = .5f; pClimb = .3f; }
+                if (crux) { pFloat = Mathf.Max(0, d - .2f) * .45f; pPuff = .55f; pClimb = .15f; }
+                bool low = z.gravity < 25; float reach = low ? Mathf.Sqrt(30f / z.gravity) * 10.5f / 10f : 1;
+                // in low gravity a float of 7-10 m is a sure thing; the hard hops there are long rising leaps
+                if (low) { pFloat *= .25f; pClimb += .1f; }
+                // a zone running easier than its place on the curve swaps some sure jumps for lantern work and clambers
+                float pHard = pFloat + pPuff + pClimb;
+                if (!first && !hard && pHard > 0)
+                {
+                    float k = Mathf.Clamp(pHard * (1 - 3 * zoneBias), .05f, .92f) / pHard;
+                    pFloat *= k; pPuff *= k; pClimb *= k;
+                }
+                // how hard: a success to aim for from the difficulty, then the longest gap (or tallest climb) that keeps it,
+                // by Predict. Easy hops spread over the easy range; hard ones sit near the edge of what's makeable.
+                float sHop = Mathf.Clamp(TargetS(d) + zoneBias + rng.Range(-.06f, .08f), crux ? .3f : .4f, .99f);
+                float edge = Mathf.Lerp(rng.Range(.2f, 1f), 1, Mathf.Clamp01(d * 1.5f));
+                if (first) { hop = Hop.Jump; gap = rng.Range(.9f, 1.6f); dy = rng.Range(-.2f, .8f); }
+                else if (roll < pFloat + pPuff)
+                {
+                    // a puff, or a float when it's longer than a puff carries (5.5 m, half as far again in low gravity)
+                    bool fl = roll < pFloat;
+                    dy = fl ? rng.Range(-2.6f, -.6f) : rng.Range(low ? .4f : 0, Mathf.Min(2.4f, 1.3f + .9f * d)) * (low ? 1.9f : 1);
+                    float g0 = low ? (fl ? 7 : 3.8f) : fl ? 4.8f : 2.6f, g1 = GapFor(z, dy, sHop, g0, low ? (fl ? 10 : 13f) : fl ? 10 : 9f, to);
+                    gap = Mathf.Lerp(g0, g1, edge);
+                    hop = fl || (!low && gap > 5.5f) ? Hop.Float : Hop.Puff;
+                }
+                else if (roll < pFloat + pPuff + pClimb && (hard || Predict(z, Hop.Jump, .9f * reach, low ? 2.3f : 1.5f, to) >= sHop - .08f))
+                {
+                    // a tall step: jump and clamber up the lip (in low gravity, a tall jump)
+                    hop = Hop.Jump; gap = rng.Range(.6f, 1.3f) * reach;
+                    float u1 = low ? 3.2f : 2.15f, u = 1.5f;
+                    for (float x = 1.5f; x <= u1; x += .02f) if (Predict(z, Hop.Jump, gap, x, to) >= sHop) u = x; else break;
+                    dy = Mathf.Lerp(1.5f, u, edge);
+                }
+                else
+                {
+                    hop = Hop.Jump; dy = rng.Range(-.2f, Mathf.Min(1.4f, .8f + .8f * d)) * (low ? 1.5f : 1);
+                    gap = rng.Range(.9f, 1.5f + 1.6f * d) * reach;
+                }
             }
-            if (lowG > 0) { gap *= 1.3f; if (hop is Hop.Jump or Hop.Puff && dy < 1.45f) dy *= 1.5f; }
             if (z.wind > 0 && hop is Hop.Float or Hop.Puff) gap -= .4f;   // the gusts make long hops longer
         }
+
+        /// The longest gap (from g0 up to g1) that Predict says still keeps success at s or better.
+        float GapFor(Zone z, float dy, float s, float g0, float g1, Mech to)
+        {
+            float best = g0;
+            for (float g = g0; g <= g1; g += .05f) { if (Predict(z, Hop.Puff, g, dy, to) >= s) best = g; else break; }
+            return best;
+        }
+
+        /// The success a hop at difficulty d should have: about 1 when easy, down to about .5 at the top.
+        public static float TargetS(float d) => 1 - SDrop * Mathf.Pow(Mathf.Clamp01(d), SCurve);
+        public static float SDrop = .65f, SCurve = 1.5f;
+
+        // ---------------------------------------------------------------- difficulty
+
+        public static float BeaconSeconds = 100, HopGuess = 5.5f, DiffRamp = .075f;
+        /// The mean success each zone aims for: .95 in the harbour down to .65 in the Dark, evenly; the Starwell aims lower
+        /// because its moon stairs at the end are a sure thing and count towards it.
+        public static float ZoneMean(int zi) => zi >= Zones.All.Count - 1 ? .55f : .95f - .03f * zi;
+        public static float BiasGain = .08f;
+        float zoneStartY, zoneT, zoneBias; int rerolls; readonly List<float> segLog = new List<float>();
+
+        /// A rough time for a decent player to make a hop, counting a few retries (x2.5): run-up and flight, plus waiting
+        /// for moving junk and timing the lantern.
+        static float HopSeconds(Hop hop, float gap, Piece from, Piece to)
+        {
+            float pen = hop switch { Hop.Puff => .3f, Hop.Float => .8f, Hop.Lift => 1f, _ => 0 };
+            foreach (var p in new[] { from, to })
+                if (p) pen += p.mech switch
+                {
+                    Mech.Spin or Mech.Swing or Mech.Sway or Mech.Drift or Mech.Flap or Mech.Lightning or Mech.Horn => .75f,
+                    Mech.Bob or Mech.Sink or Mech.Crumble or Mech.Slippery or Mech.MothGlass => .3f,
+                    _ => 0,
+                };
+            return (gap / 6f + 1.2f + pen) * 2.5f;
+        }
+
+        /// How often a player makes a hop like this: the reach envelope the forgiving bot measured on plain blocks
+        /// (HopTable), times what real junk costs: clambers up odd-shaped lips (measured on the course, by rise), and a
+        /// little for everything else; then what the junk you land on costs (MechS).
+        public static float Predict(Zone z, Hop hop, float gap, float dy, Mech to = Mech.None)
+        {
+            bool low = z.gravity < 25;
+            // (in low gravity the blocks overstate how much a rise costs on a long leap)
+            float s = HopTable.S("Any", low, gap, low && hop != Hop.Jump ? dy * .7f : dy) * .96f;
+            if (!low && gap > 6.5f) s *= .93f;   // long floats onto real junk land a little worse than onto the test blocks
+            bool climb = hop == Hop.Jump && (low ? dy > 2.2f : dy > 1.45f);
+            if (climb) s = Mathf.Min(s, ClimbS(low ? dy - .9f : dy));
+            return Mathf.Min(1, s * MechS(to, low ? gap / 1.48f : gap, climb) * ZoneFit[Mathf.Clamp(z.index, 0, ZoneFit.Length - 1)]);
+        }
+
+        /// What's left over per zone (the forgiving bot's success over Predict, two runs of iteration 8 agreeing to .01):
+        /// the shapes, light and weather each zone's junk brings that the blocks and the mechanics above don't capture.
+        static readonly float[] ZoneFit = { .99f, .99f, 1.02f, 1.03f, 1.035f, 1.03f, 1.06f, 1.065f, .995f, .965f, 1.04f, .97f };
+
+        /// What landing on moving or tricky junk costs, by the gap (in normal-gravity metres), measured by the forgiving bot
+        /// on the course (iteration 8): long arrivals onto ice slide off, a pane you can't see until late is fine from 6 m
+        /// and mostly missed from 7, kites swing away from you, spinning rims throw clambers.
+        public static float MechS(Mech m, float gap, bool climb)
+        {
+            float Ramp(float a, float b, float lo) => Mathf.Lerp(1, lo, Mathf.Clamp01((gap - a) / (b - a)));
+            return m switch
+            {
+                Mech.Drift => .4f,
+                Mech.MothGlass => climb ? .35f : Ramp(6.5f, 8, .45f),
+                Mech.Slippery => climb ? 1 : Ramp(5, 9, .4f),
+                Mech.Sway => .83f * Ramp(3, 6, .8f),
+                Mech.Sink => Ramp(5, 7, .88f),
+                Mech.Lightning => .82f,
+                Mech.Spin => climb ? .6f : .97f,
+                Mech.Swing => .95f,
+                Mech.Horn => .92f,
+                Mech.Bell => .94f,
+                _ => 1f,
+            };
+        }
+        static float ClimbS(float dy) => dy < 1.45f ? .9f : dy < 2.0f ? Mathf.Lerp(.78f, .64f, (dy - 1.45f) / .55f) : Mathf.Lerp(.64f, .35f, (dy - 2.0f) / .3f);
+
+        void LogBeacons()
+        {
+            var per = new int[Zones.All.Count]; foreach (var b in beacons) per[b.node.zone.index]++;
+            var gaps = new List<int>(); for (int i = 1; i < beacons.Count; i++) gaps.Add(beacons[i].node.index - beacons[i - 1].node.index);
+            float mean = 0; foreach (var g in segLog) mean += g; mean /= Mathf.Max(1, segLog.Count);
+            float var_ = 0; foreach (var g in segLog) var_ += (g - mean) * (g - mean); float cv = Mathf.Sqrt(var_ / Mathf.Max(1, segLog.Count)) / Mathf.Max(1, mean);
+            var hist = new int[8]; foreach (var g in segLog) hist[Mathf.Clamp((int)(g / 25), 0, 7)]++;
+            float hm = 0; foreach (var g in gaps) hm += g; hm /= Mathf.Max(1, gaps.Count);
+            float hv = 0; foreach (var g in gaps) hv += (g - hm) * (g - hm); float hcv = Mathf.Sqrt(hv / Mathf.Max(1, gaps.Count)) / Mathf.Max(1, hm);
+            Debug.Log($"MW BEACONS per zone: {string.Join(" ", per)}; segment seconds mean {mean:0} cv {cv:0.00}; histogram (25 s bins) {string.Join(" ", hist)}; hops between {Min(gaps)}-{Max(gaps)} (mean {hm:0.0}, cv {hcv:0.00}); rerolled {rerolls}");
+        }
+        static int Min(List<int> l) { int m = int.MaxValue; foreach (var x in l) m = Mathf.Min(m, x); return m; }
+        static int Max(List<int> l) { int m = int.MinValue; foreach (var x in l) m = Mathf.Max(m, x); return m; }
 
         static Vector3 Dir(Vector2 h) => new Vector3(h.x, 0, h.y).normalized;
         static Vector2 Rotate(Vector2 v, float deg) { float r = deg * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r); return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c); }
@@ -777,8 +941,9 @@ namespace MW
                 Vector3 to = shelf.p - (shelf.p - cur).Flat().normalized * .8f;
                 Vector3 hd3 = (to - cur).Flat(); float dist = hd3.magnitude, dyRem = to.y - cur.y;
                 if (dist < 3.4f && dyRem < 1.2f) break;
-                int n = Mathf.Max(1, Mathf.Max(Mathf.CeilToInt(dyRem / 1.1f), Mathf.CeilToInt(dist / 3.6f)));
-                float gap = Mathf.Clamp(dist / n, 1.2f, 2.8f), dy = Mathf.Clamp(dyRem / n, -.5f, 1.2f);
+                // wide, tall steps: in low gravity a 1.2 m step under the next shard bumps your head on it
+                int n = Mathf.Max(1, Mathf.Max(Mathf.CeilToInt(dyRem / 1.8f), Mathf.CeilToInt(dist / 3.6f)));
+                float gap = Mathf.Clamp(dist / n, 2.2f, 3.2f), dy = Mathf.Clamp(dyRem / n, -.5f, 1.8f);
                 if (!Place(shard, z, cur, new Vector2(hd3.x, hd3.z).normalized, gap, dy, Hop.Jump, out var p, out var spot, out var sp))
                 { ForceStep(z, cur, new Vector2(hd3.x, hd3.z).normalized, out p, out spot, out sp); }
                 var n2 = NewNode(p, z, Hop.Jump, spot, spot); n2.gap = gap; n2.dy = dy;
