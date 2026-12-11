@@ -340,14 +340,14 @@ namespace MW
         enum Back { None, Left, Full }
         /// A page: its content in the centred column, and a full-screen backdrop behind it. Left: a dark panel fading out
         /// to the right over a light dim, so menus on the left read over any scenery. Full: an even dim, for centred pages.
-        GameObject Page(string name, Back back)
+        GameObject Page(string name, Back back, float panelW = .66f)
         {
             var g = Rect(name, column, Vector2.zero, Vector2.one).gameObject; pages[name] = g;
             var b = Rect(name + " back", backRoot, Vector2.zero, Vector2.one).gameObject; backs[name] = b;
             if (back == Back.Left)
             {
                 var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .35f)); Fill(dim.rectTransform);
-                var panel = Img("Panel", b.transform, new Color(.012f, .018f, .04f, .88f)); panel.sprite = Art.FadeRight; panel.rectTransform.anchorMax = new Vector2(.66f, 1);
+                var panel = Img("Panel", b.transform, new Color(.012f, .018f, .04f, .88f)); panel.sprite = Art.FadeRight; panel.rectTransform.anchorMax = new Vector2(panelW, 1);
             }
             else if (back == Back.Full) { var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .74f)); Fill(dim.rectTransform); }
             return g;
@@ -592,7 +592,7 @@ namespace MW
         Text[] splitCols;
         void BuildStats()
         {
-            var p = Page("stats", Back.Left);
+            var p = Page("stats", Back.Left, .97f);   // the splits table sits right of centre: keep the scenery dark behind it too
             var t = Label(p.transform, "Your climb", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 330), new Vector2(900, 120), new Vector2(0, .5f));
             var names = Label(p.transform, "", sans, 30, Dim, TextAnchor.UpperLeft); names.name = "Names"; names.lineSpacing = 1.3f;
             Anchor(names.rectTransform, new Vector2(0, .5f), new Vector2(206, 240), new Vector2(300, 540), new Vector2(0, 1));
