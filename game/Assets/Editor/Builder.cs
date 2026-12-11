@@ -191,6 +191,10 @@ namespace MW.EditorTools
                                                                        target = target, targetGroup = group,
                                                                        options = Dev ? BuildOptions.Development : BuildOptions.None });
             Dev = false;
+            // Unity's Windows player keeps the engine's version information; Properties and Task Manager should name the game
+            if (target == BuildTarget.StandaloneWindows64 && r.summary.result == BuildResult.Succeeded)
+                WinVersion.Stamp(path, PlayerSettings.productName, PlayerSettings.companyName, PlayerSettings.bundleVersion, ProjectSetup.BuildNumber(),
+                                 $"© {DateTime.Now.Year} {PlayerSettings.companyName}");
             // The version and build numbers come from git for each build; the project keeps neutral ones, so building
             // doesn't leave ProjectSettings changed.
             string built = $"{PlayerSettings.bundleVersion} build {ProjectSetup.BuildNumber()}";

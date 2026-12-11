@@ -28,7 +28,10 @@ tools/release_build.sh mac android          # just some
 - **Versions** come from git (`ProjectSetup.Version`): a tag `v1.2` plus 5 commits makes 1.2.5; before the first tag it is
   0.9.<commits>. The build number (Android versionCode, iOS and macOS build) is the commit count. `MW_VERSION` and
   `MW_BUILD` override them. The builder puts neutral values back afterwards, so ProjectSettings doesn't change.
-- **Identity**: product Moonwick, company Saltlantern, bundle id `com.nearbycoder.moonwick` on every platform.
+- **Identity**: product Moonwick, company Saltlantern, bundle id `com.nearbycoder.moonwick` on every platform. Unity's
+  Windows player keeps the engine's version information, so after a Windows build `Editor/WinVersion.cs` writes
+  Moonwick's own into `Moonwick.exe` (product, company, description, copyright, version and build number), which is
+  what Explorer's Properties and Task Manager show. It's plain C#, so CI stamps it too; `tools/smoke.sh static` checks it.
 
 ## Keys
 
