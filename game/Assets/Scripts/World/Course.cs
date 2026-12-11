@@ -32,7 +32,7 @@ namespace MW
         public Transform[] zoneRoots;
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
-        public const int ExpectedHops = 1587;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
+        public const int ExpectedHops = 1595;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
         public static int LastLaid;              // what the last build actually laid
         public static float YieldMs = 12;
         public static bool OldYields;   // for timing: a frame every 12 hops, as the loader used to
@@ -55,11 +55,21 @@ namespace MW
 
         void Awake() { I = this; }
 
+        /// Generates the course from the seed (the editor, and -mw-live) or rebuilds it from the bake the editor made
+        /// (players): see CourseBake.cs.
         public IEnumerator Build()
         {
             if (Break || Args.Has("-mw-breakbuild")) throw new System.InvalidOperationException("the build was broken on purpose (-mw-breakbuild)");
+            var bake = Live(out string why) ? null : BakeBytes();
+            if (bake == null) Debug.Log("MW course: generating from the seed (" + why + ")");
+            var e = bake != null ? Load(bake) : Generate();
+            while (e.MoveNext()) yield return e.Current;
+        }
+
+        IEnumerator Generate()
+        {
             LoadProf.Begin();
-            Kit.Building = true; Kit.Leftovers.Clear();
+            Kit.Building = true; beginLog = new List<Piece>(); configLog = new HashSet<Piece>();
             int baked = Kit.Prebake();
             var sinceYield = System.Diagnostics.Stopwatch.StartNew();
             rng = new Rng(Seed);
@@ -184,7 +194,6 @@ namespace MW
                     if (rng.Chance(.55f)) Dressing(z, landSpot.p);
                     // a frame for the loading screen every few dozen milliseconds of work: often enough to animate, rarely
                     // enough that a phone waiting on its display doesn't double the load
-                    if (built % 12 == 0) Kit.ClearLeftovers();
                     if (OldYields ? built % 12 == 0 : sinceYield.ElapsedMilliseconds >= YieldMs)
                     {
                         progress = .97f * Mathf.Clamp01(built / (float)ExpectedHops); status = z.name;
@@ -203,9 +212,12 @@ namespace MW
             Debug.Log($"MW FINGERPRINT {Fingerprint} hops {nodes.Count}");
             progress = 1;
             Kit.ProbeDone();
-            Kit.ClearLeftovers(); Kit.Building = false;
+            Kit.Building = false;
             LastLaid = built; Debug.Log(LoadProf.End() + $", {built} hops laid, {baked} meshes cooked ahead");
             restPrint = RestPrint(); Debug.Log($"MW course print {restPrint:X8}");
+            Source = "generated"; Settle(); Finished();
+            Baked = Snapshot(); beginLog = null; configLog = null;
+            CompareWithBake();
             var fl = new List<string>(); foreach (var kv in fails) fl.Add(kv.Key + "=" + kv.Value); fl.Sort();
             Debug.Log("MW course fails: " + string.Join(", ", fl));
             Debug.Log($"MW course catches: {catches} routes, {catchTo.Count} pieces; catch {swCatch.ElapsedMilliseconds} ms, place {swPlace.ElapsedMilliseconds} ms");
@@ -716,7 +728,8 @@ namespace MW
             p.id = pieces.Count;
             taken.Add(p.bounds); pieces.Add(p);
         }
-        void Kill(Piece p) { p.gameObject.SetActive(false); Object.Destroy(p.gameObject); Physics.SyncTransforms(); }
+        // (at once, not at the end of the frame: in the editor's bake there are no frames, and nothing should be left to hit)
+        static void Kill(Piece p) { p.gameObject.SetActive(false); Object.DestroyImmediate(p.gameObject); Physics.SyncTransforms(); }
 
         static Kit.Spot Best(List<Kit.Spot> list, System.Func<Kit.Spot, float> score, int minAround)
         {
@@ -755,6 +768,10 @@ namespace MW
 
         public static void ConfigureMech(Piece p)
         {
+            configLog?.Add(p);
+            // the smoke, sounds and glowing parts only in play: the editor's bake has no use for them (and they can't be
+            // made outside play), and nothing here that the course is laid out by depends on them
+            bool show = Application.isPlaying;
             var b = p.bounds; string m = p.def.model;
             switch (p.mech)
             {
@@ -795,19 +812,19 @@ namespace MW
                 }
                 case Mech.Updraft:
                     p.volBase = new Vector3(b.center.x, b.max.y - .2f, b.center.z); p.volRadius = 1.9f; p.volHeight = 13;
-                    Fx.Column(p.volBase, p.volHeight, m == "kettle" ? new Color(1, 1, 1, .5f) : new Color(.55f, .52f, .5f, .55f), p.transform);
-                    Sfx.Loop3D("steam_loop", p.volBase, .45f, p.transform);
+                    if (show) Fx.Column(p.volBase, p.volHeight, m == "kettle" ? new Color(1, 1, 1, .5f) : new Color(.55f, .52f, .5f, .55f), p.transform);
+                    if (show) Sfx.Loop3D("steam_loop", p.volBase, .45f, p.transform);
                     break;
                 case Mech.Horn:
                     if (!Hazard.HornMouth(p, out p.volBase, out p.volDir)) { p.volBase = b.center; p.volDir = p.transform.forward; }
                     break;
                 case Mech.Lightning:
                     p.volBase = new Vector3(b.center.x, b.max.y, b.center.z);
-                    p.reach = Hazard.Shell(p.transform, p.volBase + Vector3.down * 7, 4.2f, 11, new Color(.4f, .62f, 1.9f));
-                    foreach (var r in p.renderers) foreach (var mat in r.materials) if (mat.HasProperty("_Metallic") && mat.GetFloat("_Metallic") > .5f) { p.rodGlow = mat; break; }
+                    if (show) p.reach = Hazard.Shell(p.transform, p.volBase + Vector3.down * 7, 4.2f, 11, new Color(.4f, .62f, 1.9f));
+                    if (show) foreach (var r in p.renderers) foreach (var mat in r.materials) if (mat.HasProperty("_Metallic") && mat.GetFloat("_Metallic") > .5f) { p.rodGlow = mat; break; }
                     break;
             }
-            if (p.mech is Mech.Spin && (m == "gear_large" || m == "gear_small")) Sfx.Loop3D("gear_loop", b.center, .4f, p.transform);
+            if (show && p.mech is Mech.Spin && (m == "gear_large" || m == "gear_small")) Sfx.Loop3D("gear_loop", b.center, .4f, p.transform);
         }
 
         // ---------------------------------------------------------------- extras
@@ -1067,6 +1084,8 @@ namespace MW
             if (assists.Count > 0) Debug.Log($"MW course: {assists.Count} stepping stones");
         }
 
+        void MoonGlow() { if (Application.isPlaying) foreach (var r in moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", MoonCold); }
+
         /// The moon: a 60 m stone moon (origin at its bottom centre) with a spiral ledge from a shelf at 16 m up to a flat top
         /// at 59.4 m, where the great wick stands in a socket. A stair of star shards climbs from the last hop to the shelf.
         void Finale()
@@ -1113,7 +1132,7 @@ namespace MW
             }
             Register(moon);
             // a faint cold glow so the goal reads from far below; the ending fills it with warm light
-            foreach (var r in moon.renderers) foreach (var m in r.materials) if (m.HasProperty("_Emission")) m.SetColor("_Emission", MoonCold);
+            MoonGlow();
             var onShelf = NewNode(moon, z, Hop.Jump, shelf, shelf);
             AddBeacon(onShelf, spots, shelf.p);
 

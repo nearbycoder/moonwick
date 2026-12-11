@@ -169,6 +169,7 @@ namespace MW.EditorTools
         public static string DevOut;
         static void Player(BuildTarget target, string name)
         {
+            CourseBaker.ForBuild();   // re-bake the course (and check it rebuilds the same) so a stale bake never ships
             ProjectSetup.Identity();
             AlwaysInclude("MW/Prop", "MW/Glass", "MW/Particle", "MW/Sky", "MW/CloudSea", "MW/MothGlass", "MW/Glow", "MW/Vortex", "MW/Telegraph", "MW/Ocean", "MW/Beam",
                           "Hidden/Universal Render Pipeline/BokehDepthOfField",

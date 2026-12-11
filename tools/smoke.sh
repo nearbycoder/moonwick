@@ -11,7 +11,8 @@
 #   static    Windows and Linux can't run here: checks the executables' formats and the archives, the Mac icon and the
 #             APK's package and icon
 #
-# Each run writes smoke.json, course.txt (every stop and piece at full precision), smoke_bot.txt and four pictures to
+# Each run writes smoke.json, course.txt (every stop and piece at full precision), world.txt (every spawned piece, beacon
+# and ember with its pose at full precision; see World/CourseBake.cs), smoke_bot.txt and four pictures to
 # build/smoke/<platform>/. At the end it compares the course of every platform it ran with the Mac's. Run
 # tools/release_build.sh first.
 #
@@ -42,11 +43,13 @@ import json, sys
 j = json.load(open(sys.argv[1])); g = lambda k: j.get(k, '?')
 print(f"{g('platform')}/{g('arch')} {g('backend')}: load {g('load_seconds')}s, bot {g('bot_passed')}/{g('bot_total')}, "
       f"exceptions {g('exceptions')}, errors {g('errors')}, fingerprint {g('fingerprint_exact')} (cm {g('fingerprint_cm')}), "
+      f"course {g('course_source')} {g('course_fingerprint')} world {g('world_print')} exact {g('world_exact')}, "
       f"shots " + ", ".join(f"{s['name']} pink {s.get('pink', '?')}" for s in j.get('shots', [])))
 bad = []
 if 'result' in j: bad.append(j['result'])
 if j.get('exceptions', 1) or j.get('errors', 1): bad.append('first errors: ' + ' | '.join(j.get('first_errors', [])))
 if 'bot_passed' not in j or j['bot_passed'] < j['bot_total'] - 1: bad.append('bot missed more than one hop')
+if j.get('course_source') != 'baked': bad.append(f"the course was {j.get('course_source', '?')}, not loaded from the bake")
 for b in bad: print('   FAIL ' + b)
 sys.exit(1 if bad else 0)
 PY
@@ -91,7 +94,7 @@ smoke_ios() {
   xcrun simctl launch --stdout="$dir/log.txt" --stderr="$dir/log.txt" "$udid" $PKG >/dev/null
   local done=1; wait_for 900 test -f "$data/Documents/smoke.json" || { done=0; echo "no smoke.json after 900s"; }
   sleep 1
-  cp "$data"/Documents/smoke* "$data"/Documents/course.txt "$dir/" 2>/dev/null
+  cp "$data"/Documents/smoke* "$data"/Documents/course.txt "$data"/Documents/world.txt "$dir/" 2>/dev/null
   echo "simulator run took $((SECONDS - t0))s"
   xcrun simctl terminate "$udid" $PKG 2>/dev/null
   xcrun simctl launch "$udid" $PKG >/dev/null; sleep 25; xcrun simctl io "$udid" screenshot "$dir/simulator.png" >/dev/null 2>&1
@@ -116,7 +119,7 @@ smoke_android() {
   "$adb" -s $emu install -r "$ROOT/Builds/Moonwick-Android.apk" >/dev/null \
     || { echo "couldn't install the APK"; "$adb" -s $emu emu kill >/dev/null 2>&1; wait $epid 2>/dev/null; return 1; }
   local files=/sdcard/Android/data/$PKG/files
-  "$adb" -s $emu shell mkdir -p $files; "$adb" -s $emu shell rm -f $files/smoke.json; "$adb" -s $emu shell touch $files/smoke.flag
+  "$adb" -s $emu shell mkdir -p $files; "$adb" -s $emu shell rm -f $files/smoke.json $files/smoke_bot.txt $files/course.txt $files/world.txt; "$adb" -s $emu shell touch $files/smoke.flag
   # Android asks "Viewing full screen" the first time an app hides the bars, and the game waits behind that dialog
   "$adb" -s $emu shell settings put secure immersive_mode_confirmations confirmed
   "$adb" -s $emu logcat -c
@@ -124,14 +127,23 @@ smoke_android() {
   # monkey exits with -5 on recent images, so start the launcher activity by name
   local act; act=$("$adb" -s $emu shell cmd package resolve-activity --brief $PKG | tail -1 | tr -d '\r')
   "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
+  # A freshly booted emulator has twice paused and closed the game a few seconds after launch (no crash, nothing in the
+  # game's log; ActivityManager's side goes to am.txt). If it's gone after half a minute, start it once more.
+  sleep 30
+  if [ -z "$("$adb" -s $emu shell pidof $PKG | tr -d '\r')" ] && ! "$adb" -s $emu shell ls $files/smoke.json >/dev/null 2>&1; then
+    echo "the game stopped right after launch; starting it again"
+    "$adb" -s $emu shell touch $files/smoke.flag   # the first launch used it up
+    "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
+  fi
   local done=1; wait_for "${MW_SMOKE_WAIT:-2400}" sh -c "'$adb' -s $emu shell ls $files/smoke.json" \
     || { done=0; echo "no smoke.json after ${MW_SMOKE_WAIT:-2400}s (MW_SMOKE_WAIT)"; }
   sleep 2
   echo "emulator run took $((SECONDS - t0))s"
-  for f in smoke.json course.txt smoke_bot.txt smoke_title.png smoke_harbour.png smoke_carnival.png smoke_moon.png; do
+  for f in smoke.json course.txt world.txt smoke_bot.txt smoke_title.png smoke_harbour.png smoke_carnival.png smoke_moon.png; do
     "$adb" -s $emu pull $files/$f "$dir/" >/dev/null 2>&1
   done
   "$adb" -s $emu logcat -d -s Unity > "$dir/log.txt" 2>/dev/null
+  "$adb" -s $emu logcat -d -s ActivityManager ActivityTaskManager > "$dir/am.txt" 2>/dev/null
   "$adb" -s $emu shell am force-stop $PKG
   "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1; sleep 30
   "$adb" -s $emu exec-out screencap -p > "$dir/emulator.png"
@@ -187,6 +199,10 @@ if [ -f "$OUT/mac/course.txt" ]; then
   echo "== determinism (against mac$([[ $ran == *" mac "* ]] || echo ", from an earlier run"))"
   for t in mac-x64 ios android; do
     [[ $ran == *" $t "* ]] && [ -f "$OUT/$t/course.txt" ] || continue
+    w0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("world_exact","?"))' "$OUT/mac/smoke.json" 2>/dev/null)
+    w1=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("world_exact","?"))' "$OUT/$t/smoke.json" 2>/dev/null)
+    if [ "$w0" = "$w1" ] && cmp -s "$OUT/mac/world.txt" "$OUT/$t/world.txt"; then echo "  $t: the same world as the Mac's to the bit ($w1)"
+    else echo "  $t: world $w1 differs from the Mac's $w0"; fail=1; fi
     if cmp -s "$OUT/mac/course.txt" "$OUT/$t/course.txt"; then echo "  $t: identical to the last bit"
     else
       python3 - "$OUT/mac/course.txt" "$OUT/$t/course.txt" "$t" <<'PY'

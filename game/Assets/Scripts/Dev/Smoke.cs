@@ -16,10 +16,14 @@ namespace MW
     [DefaultExecutionOrder(-1000)]   // before World, so the course is hashed before any mechanic moves
     public class Smoke : MonoBehaviour
     {
-        CourseHash.Result? hash;
+        CourseHash.Result? hash; StringBuilder world;
         void Update()
         {
-            if (hash == null && Game.I && Game.I.course && Game.I.state != Game.State.Loading) hash = CourseHash.Of(Game.I.course);
+            if (hash == null && Game.I && Game.I.course && Game.I.state != Game.State.Loading)
+            {
+                hash = CourseHash.Of(Game.I.course);
+                world = new StringBuilder(); Game.I.course.WorldHash(world);   // every object, at full precision, before anything moves
+            }
         }
 
         static int exceptions, errors; static readonly List<string> firstErrors = new List<string>();
@@ -71,8 +75,12 @@ namespace MW
             Put("load_seconds", load.ToString("0.00", CultureInfo.InvariantCulture), false);
             Put("fingerprint_exact", h.exact); Put("fingerprint_cm", h.cm);
             Put("course_fingerprint", c.Fingerprint);   // the save's fingerprint (Course.Hash), for comparison
+            // where the course came from (players load the editor's bake) and its world print (CourseBake.cs)
+            Put("course_source", c.Source); Put("world_print", c.WorldPrint); Put("world_exact", c.WorldExact);
+            Debug.Log($"MW SMOKE course {c.Source} fingerprint {c.Fingerprint} world {c.WorldPrint} exact {c.WorldExact}");
             Put("hops", (h.nodes - 1).ToString(), false); Put("pieces", h.pieces.ToString(), false);
             Put("beacons", h.beacons.ToString(), false); Put("embers", h.embers.ToString(), false); Put("assists", h.assists.ToString(), false);
+            try { File.WriteAllText(Path.Combine(dir, "world.txt"), world.ToString()); } catch (System.Exception e) { Debug.LogWarning("MW SMOKE world.txt: " + e.Message); }
             try { File.WriteAllText(Path.Combine(dir, "course.txt"), h.list); } catch (System.Exception e) { Debug.LogWarning("MW SMOKE course.txt: " + e.Message); }
 
             yield return new WaitForSeconds(2.5f);

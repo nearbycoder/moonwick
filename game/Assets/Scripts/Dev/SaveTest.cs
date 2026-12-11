@@ -28,6 +28,10 @@ namespace MW
             Save.Sandbox = true; Clean();
             In.Bot = true; In.Move = Vector2.zero; In.Jump = In.JumpDown = false;
             Time.captureDeltaTime = 1 / 60f; Application.targetFrameRate = -1; QualitySettings.vSyncCount = 0;
+            // the mechanic clock from zero, so every run meets the moving junk (and the gusts) in the same phases: it carries
+            // over from whatever ran before (play sessions keep it, with domain reload off), and with it which dandelion
+            // or sugar cube can be stood on when
+            float keepT = World.T; World.T = 0;
             Application.logMessageReceived += Heard;
             g.Begin(true);
             { var st = Save.Data.settings; st.speed = st.heat = st.freeRecall = st.nextStop = 0; g.ApplySettings(); }   // assists change what these cases expect
@@ -47,7 +51,7 @@ namespace MW
             // put the real climb back, at the title
             Application.logMessageReceived -= Heard;
             Clean(); Save.Sandbox = false; Save.Load();
-            In.Bot = false; Time.captureDeltaTime = 0; g.testing = wasTesting;
+            In.Bot = false; Time.captureDeltaTime = 0; g.testing = wasTesting; World.T = keepT;
             g.ResetSession(); Ready();
             for (int i = 0; i < c.beacons.Count; i++) c.beacons[i].SetLit(i <= Save.Data.beacon, false);
             foreach (var e in c.embers) e.gameObject.SetActive(!Save.Data.emberTaken.Contains(e.id));
@@ -65,9 +69,10 @@ namespace MW
             foreach (var m in Kinds)
             {
                 var found = new List<Node>();
-                foreach (var n in c.nodes) if (n.index > 0 && n.piece && n.piece.mech == m && found.Count < 3) found.Add(n);
+                foreach (var n in c.nodes) if (n.index > 0 && n.piece && n.piece.mech == m && found.Count < 12) found.Add(n);
                 if (found.Count == 0) { Skip("piece " + m, "none on the path"); continue; }
-                // a stop that can't be stood on at all says nothing about saving: try up to three
+                // a stop that can't be stood on at all says nothing about saving: try up to twelve (drifting dandelions and
+                // swaying kites can't be stood on in some phases, and where the clock is when the case starts varies)
                 string why = "";
                 bool done = false;
                 foreach (var n in found)
@@ -99,7 +104,7 @@ namespace MW
             g.CaptureStand(); Save.Write(); Save.Load();
             var d = Save.Data; string saved = d.piece >= 0 ? $"piece {d.piece} part {d.part}" : d.airborne ? "airborne" : "position";
             World.T += 7.3f; float resumeT = World.T;
-            g.Spawn();
+            g.Spawn(); Vector3 resumedAt = w.transform.position;
             int frames = crumble ? 20 : 90; float worst = float.MinValue; touched = -1;
             for (int i = 0; i < frames; i++)
             {
@@ -113,10 +118,12 @@ namespace MW
             if (!ok && !bouncy && !crumble)
             {
                 // the control, with no save: stand on the same spot at the resume's moment. A stop out on a kite's far end
-                // can tip you off in its steepest lean whether you saved or not; that says nothing about saving, so it
-                // counts as a stop that can't be stood on and the next one is tried
+                // can tip you off in its steepest lean whether you saved or not, and a windmill's sails can sweep the spot
+                // you had shuffled to on its roof; that says nothing about saving, so it counts as a stop that can't be
+                // stood on and the next one is tried. The same spot is where the resume put Wick if it kept his height
+                // (only standing there failed); if he dropped, the save itself is suspect, so the control stands on the stop.
                 Ready(); World.T = resumeT - Time.captureDeltaTime; yield return null;
-                g.Goto(LandNow(n) + Vector3.up * (offset + .05f), 0);
+                g.Goto(lost < 1 ? resumedAt : LandNow(n) + Vector3.up * (offset + .05f), 0);
                 for (int i = 0; i < frames; i++) yield return null;
                 bool stays = w.grounded && LandNow(n).y + offset - w.transform.position.y < 1;
                 if (!stays) { Debug.Log($"MW SAVETEST stop {n.index} {p.def.model}: falls off without a save too ({on}, lost {lost:0.00} m), trying the next"); result("setup"); yield break; }
