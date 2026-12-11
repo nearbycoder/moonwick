@@ -89,7 +89,7 @@ namespace MW
         /// twin instead: the same vertices with every submesh joined into one (shared per mesh), drawn with one shared
         /// material. Same shadow, about a seventh of the shadow draws. Proxies off: every submesh casts, as before.
         public static bool Proxies = true;
-        static readonly Dictionary<Mesh, Mesh> joined = new Dictionary<Mesh, Mesh>();
+        static readonly Dictionary<(Mesh, long), Mesh> joined = new Dictionary<(Mesh, long), Mesh>();
         static Material casterBack, casterBoth;
         static readonly int CullId = Shader.PropertyToID("_Cull");
         static void ShadowProxies(Piece piece)
@@ -120,24 +120,39 @@ namespace MW
             }
             Proxies = on; return $"{n} parts now cast {(on ? "through their twins" : "every submesh")}";
         }
+        /// For anything else made of junk models (beacons, embers): cast through a twin when that saves draws.
+        public static void CastThroughTwin(Renderer r)
+        {
+            if (!Proxies || r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off) return;
+            if (ShadowTwin(r)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
         static Renderer ShadowTwin(Renderer r)
         {
             var mats = r.sharedMaterials; var mf = r.GetComponent<MeshFilter>();
-            if (mats.Length < 2 || !(r is MeshRenderer) || !mf || !mf.sharedMesh || !mf.sharedMesh.isReadable) return null;
-            bool both = false;
-            foreach (var m in mats) { if (!m || m.shader.name != "MW/Prop") return null; if (m.GetFloat(CullId) < .5f) both = true; }
-            if (!joined.TryGetValue(mf.sharedMesh, out var mesh))
+            if (mats.Length < 2 || !(r is MeshRenderer) || !mf || !mf.sharedMesh || !mf.sharedMesh.isReadable || mf.sharedMesh.subMeshCount != mats.Length) return null;
+            // the submeshes that cast (glass doesn't); a twin pays when two or more do
+            bool both = false; long mask = 0; int casting = 0;
+            for (int i = 0; i < mats.Length && i < 63; i++)
+            {
+                var m = mats[i]; if (!m) return null;
+                if (m.FindPass("ShadowCaster") < 0) continue;
+                if (m.shader.name != "MW/Prop") return null;
+                if (m.GetFloat(CullId) < .5f) both = true;
+                mask |= 1L << i; casting++;
+            }
+            if (casting < 2 || mats.Length > 63) return null;
+            if (!joined.TryGetValue((mf.sharedMesh, mask), out var mesh))
             {
                 var src = mf.sharedMesh; mesh = null;
-                bool tris = true; for (int i = 0; i < src.subMeshCount; i++) if (src.GetTopology(i) != MeshTopology.Triangles) tris = false;
+                bool tris = true; for (int i = 0; i < src.subMeshCount; i++) if ((mask & 1L << i) != 0 && src.GetTopology(i) != MeshTopology.Triangles) tris = false;
                 if (tris)
                 {
-                    var idx = new List<int>(); for (int i = 0; i < src.subMeshCount; i++) idx.AddRange(src.GetTriangles(i));
+                    var idx = new List<int>(); for (int i = 0; i < src.subMeshCount; i++) if ((mask & 1L << i) != 0) idx.AddRange(src.GetTriangles(i));
                     mesh = new Mesh { name = src.name + " (shadow)", indexFormat = src.vertexCount > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
                     mesh.vertices = src.vertices; mesh.normals = src.normals; mesh.SetTriangles(idx, 0, false); mesh.bounds = src.bounds;
                     mesh.UploadMeshData(true);
                 }
-                joined[src] = mesh;
+                joined[(src, mask)] = mesh;
             }
             if (!mesh) return null;
             if (!casterBack)

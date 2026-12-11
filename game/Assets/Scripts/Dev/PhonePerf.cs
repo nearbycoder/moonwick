@@ -15,6 +15,8 @@ namespace MW
     public class PhonePerf : MonoBehaviour
     {
         public static string OutFile = "build/perf.txt", Only;   // Only: zone numbers, e.g. "2,4"; null for all
+        public static float[] At = { .5f };   // where in each zone to stand (0 bottom, 1 top), e.g. { .1f, .3f, .5f, .7f, .9f } for a sweep
+        public static bool PhoneOnly;
         public const int MaxBatches = 450, MaxLights = 12;
 
         IEnumerator Start()
@@ -29,15 +31,17 @@ namespace MW
             g.state = Game.State.Play; rig.cinematic = false; g.ui.Hud();
             foreach (var (q, wd, ht) in new[] { (5, 2556, 1179), (0, 1920, 1080) })
             {
+                if (PhoneOnly && q != 5) continue;
                 Gfx.Apply(q); PhoneInEditor(q == 5); Gfx.Culling(cam);
                 sb.AppendLine($"{LevelName} at {wd} x {ht}, render scale {((UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline).renderScale:0.00}, small scenery culled at {cam.layerCullDistances[Kit.SmallLayer]} m");
                 sb.AppendLine("zone              node    ms   batches  setpass   draws  casters  tris(k)  lights");
                 var rt = new RenderTexture(wd, ht, 24); var tex = new Texture2D(8, 8, TextureFormat.RGB24, false);
                 double sumMs = 0; int maxB = 0, maxL = 0, zones = 0;
                 foreach (var z in Zones.All)
+                foreach (float at in At)
                 {
                     Node pick = null;
-                    foreach (var n in c.nodes) if (n.zone == z && n.Land.y >= Mathf.Lerp(z.y0, z.y1, .5f)) { pick = n; break; }
+                    foreach (var n in c.nodes) if (n.zone == z && n.Land.y >= Mathf.Lerp(z.y0, z.y1, at)) { pick = n; break; }
                     if (pick == null || Only != null && !("," + Only + ",").Contains("," + (z.index + 1) + ",")) continue;
                     var next = pick.index + 1 < c.nodes.Count ? c.nodes[pick.index + 1] : pick;
                     Vector3 face = (next.Land - pick.Land).Flat();
