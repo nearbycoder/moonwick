@@ -64,7 +64,10 @@ jobs:
           case ${{ matrix.name }} in
             Windows) cd Windows && zip -qr ../Moonwick-Windows.zip . ;;
             Linux)
-              tar -czf Moonwick-Linux.tar.gz -C Linux .
+              # one Moonwick/ folder owned by root, as tools/release_build.sh makes it, so `tar -xzf` doesn't spill files
+              rm -rf tarroot && mkdir tarroot && cp -a Linux tarroot/Moonwick
+              tar --owner=0 --group=0 --numeric-owner -czf Moonwick-Linux.tar.gz -C tarroot Moonwick
+              rm -rf tarroot
               command -v mksquashfs >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools)
               rm -rf AppDir && cp -a Linux AppDir
               chmod +x AppDir/Moonwick.x86_64
