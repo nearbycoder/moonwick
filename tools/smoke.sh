@@ -119,7 +119,7 @@ smoke_android() {
   "$adb" -s $emu install -r "$ROOT/Builds/Moonwick-Android.apk" >/dev/null \
     || { echo "couldn't install the APK"; "$adb" -s $emu emu kill >/dev/null 2>&1; wait $epid 2>/dev/null; return 1; }
   local files=/sdcard/Android/data/$PKG/files
-  "$adb" -s $emu shell mkdir -p $files; "$adb" -s $emu shell rm -f $files/smoke.json; "$adb" -s $emu shell touch $files/smoke.flag
+  "$adb" -s $emu shell mkdir -p $files; "$adb" -s $emu shell rm -f $files/smoke.json $files/smoke_bot.txt $files/course.txt $files/world.txt; "$adb" -s $emu shell touch $files/smoke.flag
   # Android asks "Viewing full screen" the first time an app hides the bars, and the game waits behind that dialog
   "$adb" -s $emu shell settings put secure immersive_mode_confirmations confirmed
   "$adb" -s $emu logcat -c
