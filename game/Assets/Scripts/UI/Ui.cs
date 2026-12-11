@@ -219,11 +219,15 @@ namespace MW
             timerTag.gameObject.SetActive(d.assisted);
             splitGroup.alpha = Mathf.MoveTowards(splitGroup.alpha, clock && d.settings.showTimer == 2 && Time.unscaledTime < splitUntil ? 1 : 0, Time.unscaledDeltaTime * 2);
             // the first minute teaches the moves, quietly; the hint lane keeps clear of subtitles and zone cards
-            string tip = Tip((float)d.time, w.puffedThisJump, d.falls, Time.time - w.hotAirAt < .2f && !In.Jump && d.seaFalls + d.falls < 400);
+            // the updraft hint waits until you've stood in the hot air for a second without holding jump
+            hotAirFor = Time.time - w.hotAirAt < .2f && !In.Jump ? hotAirFor + Time.deltaTime : 0;
+            string tip = Tip((float)d.time, w.puffedThisJump, d.falls, hotAirFor > HotAirHint && d.seaFalls + d.falls < 400);
             bool busy = subBack.gameObject.activeSelf || card.alpha > .01f;
             hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 && !busy ? 1 : 0, Time.unscaledDeltaTime * (busy ? 4 : 1.5f));
             if (tip != null) hint.Set(tip);
         }
+
+        float hotAirFor; public const float HotAirHint = 1f;
 
         /// The hint for this moment of a climb, with the right button in it (In.Glyph), or null.
         public static string Tip(float t, bool puffed, int falls, bool hotAir)
