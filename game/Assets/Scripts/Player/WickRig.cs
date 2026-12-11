@@ -276,8 +276,13 @@ namespace MW
             lastPos = p;
             bool air = !w.grounded && !w.clambering;
             bool hit = false; Vector3 at = p, n = Vector3.up;
-            // from half a metre up, so the sphere doesn't start inside a steep slope he's standing on (it would miss it)
-            if (Marker && Physics.SphereCast(p + Vector3.up * .5f, .2f, Vector3.down, out var m, 80, Wick.Mask, QueryTriggerInteraction.Ignore))
+            // in the air, follow his arc (as he's moving now, with no more input) to where it meets junk: over a gap
+            // there's nothing straight below, which was most airborne frames
+            int arc = Marker && air ? Arc(p, out at, out n) : 0;
+            if (arc > 0) hit = at.y > Zones.SeaY + 1;
+            // otherwise (standing, or an arc that meets nothing, say before a puff or a float) straight down like a shadow,
+            // from half a metre up so the sphere doesn't start inside a steep slope he's standing on
+            else if (Marker && Physics.SphereCast(p + Vector3.up * .5f, .2f, Vector3.down, out var m, 80, Wick.Mask, QueryTriggerInteraction.Ignore))
             {
                 at = m.point; n = m.normal;
                 // a sphere meets edges at a slant: use the real surface under his feet when there is one
@@ -298,6 +303,32 @@ namespace MW
             Color lc = lamp ? lamp.color : new Color(1, .62f, .3f);
             Place(markR, markMesh, markCols, markA, lc, markAt + markN * .02f, markN, markSize);
             Place(ringR, ringMesh, ringCols, ringA, lc, markAt + markN * .025f, markN, markSize * 1.5f);
+        }
+
+        /// Where the arc Wick is on now first meets something: steps his fall (gravity, the float's slow fall, terminal
+        /// speed) for up to 3 s and sphere-casts each step. A wall in the way drops straight down from where he'd hit it.
+        /// 1: lands at 'at'; -1: falls into the sea; 0: still falling after 3 s.
+        int Arc(Vector3 p, out Vector3 at, out Vector3 n)
+        {
+            at = p; n = Vector3.up;
+            var f = Feel.Now; float g = w.Gravity;
+            Vector3 pos = p + Vector3.up * .25f, v = w.vel;
+            for (float t = 0; t < 3; )
+            {
+                float st = t < 1 ? .05f : .1f; t += st;
+                if (w.floating) v.y = Mathf.Max(v.y - g * .25f * st, -f.FloatFall); else v.y = Mathf.Max(v.y - g * st, -f.Terminal);
+                Vector3 step = v * st; float len = step.magnitude;
+                if (len > 1e-4f && Physics.SphereCast(pos, .2f, step / len, out var h, len, Wick.Mask, QueryTriggerInteraction.Ignore) && h.collider != w.cc)
+                {
+                    if (h.normal.y > .5f) { at = h.point; n = h.normal; return 1; }
+                    Vector3 o = h.point + h.normal * .3f + Vector3.up * .2f;
+                    if (Physics.SphereCast(o, .2f, Vector3.down, out var d, 80, Wick.Mask, QueryTriggerInteraction.Ignore)) { at = d.point; n = d.normal.y > .5f ? d.normal : Vector3.up; return 1; }
+                    return -1;
+                }
+                pos += step;
+                if (pos.y < Zones.SeaY) return -1;
+            }
+            return 0;
         }
 
         static void Place(MeshRenderer r, Mesh mesh, Color[] cols, float a, Color c, Vector3 at, Vector3 n, float size)
