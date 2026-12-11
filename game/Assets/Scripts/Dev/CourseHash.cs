@@ -6,7 +6,7 @@ namespace MW
 {
     /// A fingerprint of the generated course, to check every platform builds the same spire from the seed. Take it on the
     /// first frame after loading, before World moves any mechanic (Smoke does), so everything is in the pose the course was
-    /// laid out in; later, moving pieces and what rides them are wherever the clock has put them. Two hashes: `exact` over the raw float bits, and `cm` over positions rounded to centimetres.
+    /// laid out in; later, moving pieces and what rides them are wherever the clock has put them. Two hashes: `exact` over the raw float bits (rotations as quaternions), and `cm` over positions (and Euler angles) rounded to centimetres.
     /// If `exact` matches, the platforms agree to the last bit. If only `cm` matches, they differ in rounding that doesn't
     /// move anything. If neither matches, the course is different. course.txt lists every stop and piece at full precision; diff two of them
     /// to find the first that differs.
@@ -23,9 +23,13 @@ namespace MW
             {
                 if (!p) continue;
                 ex = Fnv.Str(ex, p.def.model); cm = Fnv.Str(cm, p.def.model);
-                Both(p.transform.position); Both(p.transform.eulerAngles); Both(p.transform.lossyScale);
+                // the rotation goes in as the quaternion itself: eulerAngles is a native atan2/asin conversion whose last bits
+                // differ between platforms (Android's libm) even when the rotation is the same to the bit
+                var q = p.transform.rotation;
+                Both(p.transform.position); ex = Fnv.Bits(Fnv.Bits(ex, new Vector3(q.x, q.y, q.z)), new Vector3(q.w, 0, 0));
+                cm = Fnv.Cm(cm, p.transform.eulerAngles); Both(p.transform.lossyScale);
                 pieceList.Append("piece ").Append(p.def.model).Append(' ').Append(F(p.transform.position)).Append(' ')
-                      .Append(F(p.transform.eulerAngles)).Append(' ').Append(F(p.transform.lossyScale)).Append('\n');
+                      .Append(F(q)).Append(' ').Append(F(p.transform.lossyScale)).Append('\n');
             }
             foreach (var n in c.nodes)
             {
@@ -49,6 +53,7 @@ namespace MW
 
         /// Full precision (a float written with 9 digits reads back as the same float), so a diff shows the first bit.
         static string F(Vector3 v) => string.Format(CultureInfo.InvariantCulture, "{0:G9},{1:G9},{2:G9}", v.x, v.y, v.z);
+        static string F(Quaternion q) => string.Format(CultureInfo.InvariantCulture, "{0:G9},{1:G9},{2:G9},{3:G9}", q.x, q.y, q.z, q.w);
 
         static class Fnv
         {
