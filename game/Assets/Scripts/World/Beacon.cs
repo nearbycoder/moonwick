@@ -34,7 +34,7 @@ namespace MW
                 s.GetComponent<Renderer>().sharedMaterial = Kit.StandIn(new Color(.7f, .7f, .72f));
             }
             if (b.flame) { b.flameScale = b.flame.localScale; b.flame.gameObject.SetActive(false); }
-            haloMat ??= new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.5f, .5f) };
+            if (!haloMat) { haloMat = new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.5f, .5f) }; haloMat.SetFloat("_Near", 10); }
             var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Kit.Unsolid(h.GetComponent<Collider>());
             h.transform.SetParent(g.transform, false); h.transform.localPosition = Vector3.up * .85f; h.transform.localScale = Vector3.one * 1.6f;
             b.halo = h.GetComponent<Renderer>(); b.halo.sharedMaterial = haloMat; b.halo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; b.halo.enabled = false;
