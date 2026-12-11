@@ -32,7 +32,7 @@ namespace MW
         public Transform[] zoneRoots;
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
-        public const int ExpectedHops = 1557;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
+        public const int ExpectedHops = 1587;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
         public static int LastLaid;              // what the last build actually laid
         public static float YieldMs = 12;
         public static bool OldYields;   // for timing: a frame every 12 hops, as the loader used to
@@ -484,7 +484,7 @@ namespace MW
 
         /// What's left over per zone (the forgiving bot's success over Predict, two runs of iteration 8 agreeing to .01):
         /// the shapes, light and weather each zone's junk brings that the blocks and the mechanics above don't capture.
-        static readonly float[] ZoneFit = { .99f, 1f, 1.02f, 1.015f, 1.035f, .94f, 1.115f, 1.145f, 1.015f, 1.01f, 1.1f, .99f };
+        static readonly float[] ZoneFit = { .99f, 1f, 1.02f, 1.015f, 1.035f, .98f, 1.16f, 1.19f, 1.015f, .975f, 1.13f, .99f };
 
         /// What landing on moving or tricky junk costs, by the gap (in normal-gravity metres), measured by the forgiving bot
         /// on the course (iteration 8): long arrivals onto ice slide off, a pane you can't see until late is fine from 6 m
