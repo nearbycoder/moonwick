@@ -13,12 +13,28 @@ LINES = {
     'resume_2': "You came back. I hoped you would.",
     'quit_1': "Rest, then. It'll all still be here. Unfortunately.",
     'quit_2': "Go on. I'll keep the light on.",
+    # coming back after quitting within 20 s of a fall of over 30 m
+    'ragequit_1': "You left in a hurry last time. The fall's still here.",
+    'ragequit_2': "Oh, you're back. I thought that one might have done it.",
+    'ragequit_3': "Walked off after that fall, did you? Fair. Up you go.",
 
     # little tutorials, said once
     'tut_puff': "Jump again in the air. Your lantern's got a puff in it.",
     'tut_float': "Hold jump while you fall. Hot air rises. So can you, a bit.",
     'tut_clamber': "Hands work too. Reach for the ledge.",
     'tut_recall': "Embers buy you a trip back to the last beacon. Spend them like they're your last.",
+
+    # little tutorials for each zone's new thing, said once, the first time it's the next stop (crumble, lightning, moth-glass,
+    # gusts and low gravity are taught by their zone's arrival line)
+    'tut_updraft': "Warm air rising. Hold jump in it and let it carry you.",
+    'tut_bounce': "Soft things throw you back. Hold jump to go higher.",
+    'tut_sway': "Kites sway. Jump as it swings toward you, not away.",
+    'tut_spin': "That turns. Ride it round and jump when it lines up.",
+    'tut_flap': "The books open and shut. Count, then go.",
+    'tut_sink': "That sinks under you. Don't stand about.",
+    'tut_slippery': "That's slick. Your feet won't stop when you do.",
+    'tut_horn': "Horns blow you about. Let the blast pass, then go.",
+    'tut_icicle': "Icicles drop if you linger underneath. So don't.",
 
     # arriving in each zone
     'zone_02': "Washing day. Somebody's sheets got further than their house did.",
@@ -44,6 +60,8 @@ LINES = {
     'fall_s_2': "Up's the other way.",
     'fall_s_3': "That'll buff out.",
     'fall_s_4': "Mm.",
+    'fall_s_5': "Down a bit. Up a bit. That's climbing.",
+    'fall_s_6': "That's not falling. That's sitting down quickly.",
 
     # medium falls, 20 to 50 metres
     'fall_m_1': "There goes a minute of your life.",
@@ -68,10 +86,45 @@ LINES = {
     'fall_h_4': "My father fell off a ladder once. Two rungs. Never stopped talking about it. You've got stories now.",
     'fall_h_5': "That's what the beacons are for. Not that one. The higher one.",
 
+    # falls with a cause, when the cause came within 3 s of leaving the ground: knocked off (lightning, icicles, horns,
+    # gusts), sugar that crumbled, a book that shut, moth-glass that went out, slipping off ice or ink
+    'fall_knock_1': "Not your fault. Still your problem.",
+    'fall_knock_2': "Knocked clean off. The sky's got opinions about you.",
+    'fall_knock_3': "You were doing fine. The weather had other plans.",
+    'fall_crumble_1': "I did say not to trust the sugar.",
+    'fall_crumble_2': "Sugar. Sweet, cheap, and gone in a second.",
+    'fall_crumble_3': "Don't stand about on sugar, Wick. It won't wait for you.",
+    'fall_flap_1': "Shut in your face. Typical library.",
+    'fall_flap_2': "Mind the books. They close when they please.",
+    'fall_flap_3': "Read the room. Or at least the book.",
+    'fall_glass_1': "Keep your light on the glass. It forgets you otherwise.",
+    'fall_glass_2': "Out of the light, out of the world. Glass is funny like that.",
+    'fall_glass_3': "Low flame, no floor. Mind your heat.",
+    'fall_slip_1': "Tin feet and slippery things. Never a happy marriage.",
+    'fall_slip_2': "Slipped right off. Graceful, in its way.",
+    'fall_slip_3': "Once you're sliding, you're not stopping. You're hoping.",
+
+    # a clamber that saved a drop of 6 m or more
+    'caught_1': "Caught it. Hands are good for something.",
+    'caught_2': "Ooh. By the fingertips.",
+    'caught_3': "That was nearly a very long walk back.",
+
+    # falling past a beacon you lit, in a fall of over 40 m (said mid-fall, so short)
+    'past_beacon_1': "There goes your beacon. Wave as you pass.",
+    'past_beacon_2': "Your beacon's up there. You're not.",
+    'past_beacon_3': "Past the light. Keep going, I'll wait.",
+
+    # landing more than 60 m below your best, from within 5 m of it
+    'best_lost_1': "You were so close to your best. Were.",
+    'best_lost_2': "That was the highest you'd ever been. Remember it fondly.",
+    'best_lost_3': "All that height. I'll keep the memory for you.",
+
     # falling at the same place again and again
     'repeat_1': "Same jump. Same result. Same Wick.",
     'repeat_2': "That jump has your number.",
     'repeat_3': "Try it differently. Or the same, but harder.",
+    'repeat_4': "You and that jump. It's becoming a relationship.",
+    'repeat_5': "Again. It's not getting any shorter, Wick.",
 
     # the sea at the bottom
     'sea_1': "The sea gave you back. It didn't want you either.",

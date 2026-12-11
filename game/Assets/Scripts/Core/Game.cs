@@ -12,7 +12,7 @@ namespace MW
     }
 
     /// Runs the game: builds the world, starts Wick, and handles beacons, embers, falls, the sea, zones, saving and the end.
-    public class Game : MonoBehaviour
+    public partial class Game : MonoBehaviour
     {
         public static Game I;
         public enum State { Loading, Title, Play, Paused, Ending }
@@ -37,7 +37,9 @@ namespace MW
             Save.Load();
             testing = Args.Has("-mw-bot") || Args.Has("-mw-shots") || Args.Has("-mw-tour") || Args.Has("-mw-pages") || Args.Has("-mw-layouts");
             if (testing && !Args.Has("-mw-keep")) Save.Data = new SaveData { settings = Save.Data.settings };
+            UnityEngine.InputSystem.InputSystem.onDeviceChange += DeviceChanged;
         }
+        void OnDestroy() { UnityEngine.InputSystem.InputSystem.onDeviceChange -= DeviceChanged; }
 
         IEnumerator Start()
         {
@@ -165,6 +167,7 @@ namespace MW
             ShowZones(Zones.At(at.y).index);
             wick.Teleport(at, yaw); rig.Snap(wick.yaw);
             zoneIndex = -1; UpdateZone(true); rescan = true;
+            KeeperWarped();
         }
 
         /// Writes where Wick is into the save (Save.Write puts it on disk). On a piece it's kept relative to the part under
@@ -218,7 +221,7 @@ namespace MW
                 if (warping && warpTo) Goto(warpTo.Spawn, warpTo.Face);
                 warping = false; warpTo = null; StartCoroutine(Unfade());
             }
-            state = State.Title; Time.timeScale = 1; wick.frozen = true;
+            state = State.Title; Time.timeScale = 1; wick.frozen = true; AudioListener.pause = false;
             rig.cinematic = true;
             Music.I.Play("title");
             ui.Title();
@@ -247,8 +250,7 @@ namespace MW
             ui.Hud();
             Lock(true);
             zoneIndex = -1; UpdateZone(false);
-            if (!resumed) Keeper.I.Say("intro_1", 2, true);
-            else Keeper.I.Say("resume", 4);
+            KeeperBegin(resumed);
         }
 
         /// A new climb in the same session starts clean: the moon goes dark again and the ending can play again.
@@ -271,11 +273,13 @@ namespace MW
 
         void Update()
         {
+            if (In.MotorsOn && Time.unscaledTime >= In.RumbleUntil) StopRumble();
             if (state == State.Title) { TitleCamera(); AutoQuality(); }
             if (state == State.Play) Gfx.Tick();
             if (state != State.Play && state != State.Paused) return;
             In.Poll();
             if (In.Pause && !In.Bot) { if (state == State.Play) Pause(true); else if (ui.CanUnpause) Pause(false); }
+            else if (state == State.Paused && In.Back && !In.Bot && ui.CanUnpause) Pause(false);   // B (or backspace) closes the pause menu
             if (state != State.Play) return;
             float dt = Time.deltaTime;
             // the clock is real time, so a slowed-down climb isn't a faster one
@@ -284,12 +288,13 @@ namespace MW
             if (!Application.isMobilePlatform && Cursor.lockState != CursorLockMode.Locked && UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame) Lock(true);
             UpdateZone(false);
             TrackNode();
+            KeeperTick();
             Save.Data.best = Mathf.Max(Save.Data.best, wick.transform.position.y);
             // saved where you are, on the ground or not: quitting mid-fall doesn't undo the fall
             saveTimer += dt;
             // (not mid-clamber: he's hanging off a ledge he's about to stand on, and would wake falling from it)
             if (saveTimer > 4 && !testing && !wick.clambering) { saveTimer = 0; CaptureStand(); Save.Write(); }
-            if (wick.idle > 75) { if (Keeper.I.Say("idle", 30, false)) wick.idle = 0; }
+            if (wick.idle > 75 && Keeper.I.Ready) { Keeper.I.Say("idle", 30, false); wick.idle = 0; }   // said or resting: ask again in 75 s
             // the end, once a climb; wandering back to the wick after the credits just shows how it went
             bool atMoon = course.moonWick && (wick.transform.position - course.moonWick.position).Flat().magnitude < 3.2f && wick.transform.position.y > course.moonWick.position.y - 2;
             if (atMoon && !ended) endRoutine = StartCoroutine(Ending());
@@ -322,9 +327,9 @@ namespace MW
         {
             state = on ? State.Paused : State.Play;
             Time.timeScale = on ? 0 : Assist.Speed;
-            AudioListener.pause = false;
+            AudioListener.pause = on;   // the world's sounds stop; music, the Keeper and the menu's own sounds play on
             // a save written from the pause menu (a settings change) carries where you are now
-            if (on) { CaptureStand(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
+            if (on) { CaptureStand(); StopRumble(); ui.Pause(); Lock(false); Sfx.Ui("ui_pause"); }
             else { ui.Hud(); Lock(true); }
         }
 
@@ -381,13 +386,7 @@ namespace MW
                 // a jump found by the long look (a resume, a warp) isn't a streak
                 if (bi > node && !full) { streakNodes += bi - node; if (streakNodes >= 14) { streakNodes = 0; Keeper.I.Say("streak", 25, false, .35f); } }
                 node = bi;
-                var next = node + 1 < nodes.Count ? nodes[node + 1] : null;
-                if (next != null)
-                {
-                    if (next.hop == Hop.Puff) Keeper.I.Say("tut_puff", 3, true);
-                    else if (next.hop == Hop.Float) Keeper.I.Say("tut_float", 3, true);
-                }
-                if (node > 12) Keeper.I.Say("tut_clamber", 20, true, .2f);
+                KeeperNode();
             }
         }
 
@@ -399,18 +398,11 @@ namespace MW
             var d = Save.Data;
             d.falls++; d.fallen += fall; d.biggest = Mathf.Max(d.biggest, fall); streakNodes = 0;
             var rec = Save.Records; if (!In.Bot) { rec.falls++; rec.fallen += fall; rec.biggest = Mathf.Max(rec.biggest, fall); }   // the bot's falls aren't yours
-            recentFalls.Add(at); if (recentFalls.Count > 4) recentFalls.RemoveAt(0);
-            int same = 0; foreach (var r in recentFalls) if ((r - at).sqrMagnitude < 36) same++;
-            if (same >= 3 && Keeper.I.Say("repeat", 10, false, .8f)) { recentFalls.Clear(); return; }
-            if (fall > 130) Keeper.I.Say("fall_h", 4);
-            else if (fall > 50) Keeper.I.Say("fall_l", 6, false, .9f);
-            else if (fall > 20) Keeper.I.Say("fall_m", 12, false, .6f);
-            else Keeper.I.Say("fall_s", 20, false, .25f);
-            if (fall > 30 && d.embers > 0 && d.recalls == 0) Keeper.I.Say("tut_recall", 8, true);
+            KeeperLanded(fall, at);
             lastFallTime = Time.time;
         }
 
-        public void Clambered() { Sfx.Play("clamber", wick.transform.position, .7f); }
+        public void Clambered() { Sfx.Play("clamber", wick.transform.position, .7f); KeeperClamber(); }
 
         public void LightBeacon(Beacon b)
         {
@@ -459,6 +451,7 @@ namespace MW
             if (!Warp(course.beacons[pick], "respawn", "sea")) return;
             Save.Data.seaFalls++;
             Sfx.Ui("splash", 1);
+            KeeperSea(from);
         }
 
         bool warping; Beacon warpTo; Coroutine warpRoutine;
@@ -488,6 +481,7 @@ namespace MW
         public void SaveAndQuit(bool toDesktop)
         {
             CaptureStand();
+            KeeperQuit();
             Save.Write();
             Time.timeScale = 1;
             Keeper.I.Say("quit", 1);
@@ -612,9 +606,25 @@ namespace MW
             if (ui) ui.ApplyTouch();
         }
 
-        public void StopRumble() { UnityEngine.InputSystem.Gamepad.current?.SetMotorSpeeds(0, 0); }
-        void OnApplicationQuit() { StopRumble(); if ((state == State.Play || state == State.Paused) && wick && !testing) { CaptureStand(); Save.Write(); } }
-        void OnApplicationPause(bool p) { if (p && (state == State.Play || state == State.Paused) && wick) { CaptureStand(); Save.Write(); if (state == State.Play) Pause(true); } }
+        public void StopRumble() => In.StopRumble();
+
+        /// A pad pulled out, or the window losing focus, pauses the climb (not in tests).
+        void DeviceChanged(UnityEngine.InputSystem.InputDevice d, UnityEngine.InputSystem.InputDeviceChange c)
+        {
+            if (d is UnityEngine.InputSystem.Gamepad && c is UnityEngine.InputSystem.InputDeviceChange.Removed or UnityEngine.InputSystem.InputDeviceChange.Disconnected
+                && state == State.Play && !testing && !In.Bot) Pause(true);
+        }
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus && state == State.Play && !testing && !In.Bot && !Application.isMobilePlatform && !Application.isBatchMode && !Application.isEditor) Pause(true);
+        }
+        void OnApplicationQuit() { StopRumble(); KeeperQuit(); if ((state == State.Play || state == State.Paused) && wick && !testing) { CaptureStand(); Save.Write(); } }
+        void OnApplicationPause(bool p)
+        {
+            // a phone may kill the app in the background without OnApplicationQuit, so the Keeper's note is saved here too
+            if (p && (state == State.Play || state == State.Paused) && wick) { KeeperQuit(); CaptureStand(); Save.Write(); if (state == State.Play) Pause(true); }
+            else if (!p && (state == State.Play || state == State.Paused)) Save.Data.quitAfterFall = false;   // back, not killed
+        }
     }
 
     /// Graphics levels: Ultra, High, Medium, Low on computers; Phone on phones and tablets.

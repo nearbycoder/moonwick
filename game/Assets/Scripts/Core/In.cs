@@ -132,12 +132,22 @@ namespace MW
             return mag < d ? Vector2.zero : v.normalized * Mathf.InverseLerp(d, 1, Mathf.Min(1, mag));
         }
 
+        /// Motors run until RumbleUntil (unscaled time, so a pause can't leave them buzzing); Game.Update stops them.
+        public static float RumbleUntil; public static bool MotorsOn;
         public static void Rumble(float low, float high, float secs)
         {
             var p = Gamepad.current;
-            if (p == null || Bot || Save.Data.settings.rumble == 0) return;
-            p.SetMotorSpeeds(low, high);
-            Game.I.Invoke(nameof(Game.StopRumble), secs);
+            if (p == null || Bot || Save.Data.settings.rumble == 0 || Game.I && Game.I.state == Game.State.Paused) return;
+            if (rumbled != null && rumbled != p && rumbled.added) rumbled.SetMotorSpeeds(0, 0);
+            p.SetMotorSpeeds(low, high); MotorsOn = true; rumbled = p;
+            RumbleUntil = Mathf.Max(RumbleUntil, Time.unscaledTime + secs);
+        }
+        static Gamepad rumbled;   // the pad that was told to rumble: another can become Gamepad.current meanwhile
+        public static void StopRumble()
+        {
+            if (rumbled != null && rumbled.added) rumbled.SetMotorSpeeds(0, 0);   // a pad just pulled out is no longer added
+            if (Gamepad.current != rumbled) Gamepad.current?.SetMotorSpeeds(0, 0);
+            rumbled = null; MotorsOn = false; RumbleUntil = 0;
         }
     }
 }

@@ -6,7 +6,7 @@ namespace MW
     /// Puts Wick's parts on joints and animates them in code: running, idling, jumping, flailing, floating, clambering.
     /// Also his lantern light, his flame, his wind-up key, footsteps and puffs of hot air.
     [DefaultExecutionOrder(40)]
-    public class WickRig : MonoBehaviour
+    public partial class WickRig : MonoBehaviour
     {
         Wick w; Transform visual;
         readonly Dictionary<string, Transform> P = new Dictionary<string, Transform>();
@@ -20,12 +20,12 @@ namespace MW
         MeshRenderer markR, ringR; Mesh markMesh, ringMesh; readonly Color[] markCols = new Color[4], ringCols = new Color[4];
         float markA, ringA, markSize = .55f; int pendF, pendH; Vector3 lastPos, markAt, markN = Vector3.up;
         static Texture2D ringTex;
-        static readonly string[] Parts = { "Body", "Head", "Flame", "Key", "ArmL_U", "ArmL_L", "HandL", "ArmR_U", "ArmR_L", "HandR", "LegL_U", "LegL_L", "FootL", "LegR_U", "LegR_L", "FootR" };
+        static readonly string[] Parts = { "Body", "Head", "Flame", "Key", "ArmL_U", "ArmL_L", "HandL", "ArmR_U", "ArmR_L", "HandR", "LegL_U", "LegL_L", "FootL", "LegR_U", "LegR_L", "FootR", "EyeL", "EyeR" };
         static readonly Dictionary<string, string> Parent = new Dictionary<string, string>
         {
             { "Body", null }, { "Head", "Body" }, { "Flame", "Head" }, { "Key", "Body" },
             { "ArmL_U", "Body" }, { "ArmL_L", "ArmL_U" }, { "HandL", "ArmL_L" }, { "ArmR_U", "Body" }, { "ArmR_L", "ArmR_U" }, { "HandR", "ArmR_L" },
-            { "LegL_U", "Body" }, { "LegL_L", "LegL_U" }, { "FootL", "LegL_L" }, { "LegR_U", "Body" }, { "LegR_L", "LegR_U" }, { "FootR", "LegR_L" },
+            { "LegL_U", "Body" }, { "LegL_L", "LegL_U" }, { "FootL", "LegL_L" }, { "LegR_U", "Body" }, { "LegR_L", "LegR_U" }, { "FootR", "LegR_L" }, { "EyeL", "Head" }, { "EyeR", "Head" },
         };
 
         void Start()
@@ -91,6 +91,7 @@ namespace MW
                 else if (sp > 3) Sfx.Play("land_soft", at, .7f);
                 if (sp > 6) Fx.Dust(at + Vector3.up * .05f, DustColour(surf), (int)Mathf.Clamp(sp, 6, 30));
             };
+            LifeStart();
         }
 
         static Color DustColour(Surf s) => s switch
@@ -201,6 +202,8 @@ namespace MW
                 Rot("ArmL_L", -30); Rot("ArmR_L", -30);
                 Rot("Body", lean - up * 6 + fl * Mathf.Sin(f9 * .5f) * 8); Rot("Head", up * -8 + fl * 10);
             }
+            Rot("HandL", 0); Rot("HandR", 0);   // only the key fidget turns a hand: back to rest under it
+            Life(dt, t, sp);   // landing and take-off bends, teetering, fidgets, blinks, flame colour, particles (WickLife.cs)
             // the wind-up key turns faster the harder he works
             if (P.TryGetValue("Key", out var key))
             {
@@ -314,7 +317,11 @@ namespace MW
         {
             var surf = w.groundPiece ? w.groundPiece.surface.kind : Surf.Stone;
             string n = surf switch { Surf.Wood => "step_wood", Surf.Metal => "step_metal", Surf.Soft => "step_soft", Surf.Porcelain => "step_porcelain", Surf.Ice or Surf.Glass => "step_ice", _ => "step_stone" };
-            Sfx.Play(n, transform.position, .45f, .1f);
+            // feet alternate a little left and right (a 3D source ignores panStereo, so the sound moves instead), and land
+            // harder the faster he runs
+            Vector3 side = CameraRig.I ? CameraRig.I.transform.right.Flat().normalized : transform.right;
+            Sfx.Play(n, transform.position + side * (leftFoot ? .25f : -.25f), .45f * Mathf.Lerp(.55f, 1.1f, Mathf.Clamp01(w.vel.Flat().magnitude / Wick.Run)), .1f);
+            StepFx(surf);
         }
     }
 }

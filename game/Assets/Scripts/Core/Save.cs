@@ -42,6 +42,7 @@ namespace MW
         public int recalls, seaFalls;
         public int zonesSeen;               // bit per zone
         public List<string> said = new List<string>();   // one-off Keeper lines already spoken
+        public bool quitAfterFall;          // the last session ended within 20 s of a fall over 30 m (the Keeper notices)
         public double finishTime;
         public bool assisted;               // an assist was on at some point this climb
         public double[] splits = new double[Splits.Count];   // time at the first entry to zones 2-12, then the finish (0 = not yet)
