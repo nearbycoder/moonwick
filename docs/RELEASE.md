@@ -61,10 +61,10 @@ every later zone, photographs the title, harbour, carnival and moon, and writes 
 piece at full precision) and `world.txt` (every spawned piece, beacon and ember with its pose at full precision).
 `tools/smoke.sh` collects them in `build/smoke/<platform>/` and compares each course and world with the Mac's. The Mac runs are the signed app from `Moonwick-Mac.zip`, hardened runtime and all. The simulator's console goes to
 `build/smoke/ios/log.txt`, the emulator's logcat to `build/smoke/android/log.txt`; the emulator draws in software, so its
-run takes 20-30 minutes (`MW_SMOKE_WAIT`, default 2400 s). Windows and Linux can't run on this Mac, so `static` checks
+run took 20-30 minutes while players generated the course, about 6 with the bake (`MW_SMOKE_WAIT`, default 2400 s). A freshly booted emulator sometimes closes the game a second after launch (ActivityManager's side of it goes to `am.txt`); if it's gone after half a minute, smoke.sh starts it once more. Windows and Linux can't run on this Mac, so `static` checks
 their executables and archives instead.
 
-The fingerprint has two parts: `exact` hashes the raw float bits, `cm` hashes positions rounded to centimetres. If `cm`
+The fingerprint has two parts: `exact` hashes the raw float bits (rotations as quaternions: `eulerAngles` is a native conversion whose last bits differ on Android even when the rotation is the same), `cm` hashes positions rounded to centimetres. If `cm`
 ever differs between platforms, the course itself is different and players on that platform would climb an untested
 course. smoke.json also has `course_source` (`baked` on every player) and the world print (below).
 
@@ -97,18 +97,26 @@ climb the editor generated and the bot tested. It's also much quicker: about 0.1
   pieces the generator rejects, so nothing left over can be hit by a later probe. That changed the course from `60a5d3f1`
   (1612 stops) to `7aa2da63` (1623), and assist.txt was regenerated for it.
 
-### What the check found after the bake (December 2026, iter/bake)
+### What the check found after the bake (December 2026, iter/bake rebased on main's polish merge)
 
-| Player | Backend | Course | `Course.Fingerprint` | World print (mm / exact) | CourseHash exact | Course build | Bot |
+Every player loads `course.bytes` and builds the same world to the bit: world print `14bfd96c7e9aff13` (mm) /
+`a5fe560f278ff5f7` (exact), `Course.Fingerprint` `7aa2da63` (1623 stops), 2162 pieces, 90 beacons, 154 embers, 64 stepping
+stones, CourseHash `56f0550cecbfa73e` (cm `b798abba75273d02`).
+
+| Player | Backend | Course | World (exact) | CourseHash exact | Course build | Smoke load | Bot |
 |---|---|---|---|---|---|---|---|
-| Editor (live) | Mono | generated | `7aa2da63` | `640fd96c67424797` / `74cacd6ac3efa88d` | `498083e6b614b7a3` | 3.0-4.0 s | 1605-1609/1622 full climb |
-| Editor (bake) | Mono | baked | `7aa2da63` | `640fd96c67424797` / `74cacd6ac3efa88d` | `498083e6b614b7a3` | 0.2 s | |
-| Mac arm64 | Mono | baked | `7aa2da63` | `640fd96c67424797` / `74cacd6ac3efa88d` | `498083e6b614b7a3` | 0.2 s (title at 1.1 s) | 93/93 smoke, 120/120 hops 0-120 |
-| Mac arm64 | IL2CPP | baked | `7aa2da63` | `640fd96c67424797` / `74cacd6ac3efa88d` | `498083e6b614b7a3` | 0.1 s (title at 0.5 s) | 93/93 smoke, 120/120 hops 0-120 |
-| Mac arm64, `-mw-live` | IL2CPP | generated | `f0c6d0a4` (1534 stops) | `4d3b92808ac54507` | differs | 1.8 s | 92/93 |
+| Editor (live) | Mono | generated | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 3.6-4.7 s | | 1609-1610/1622 full climb (99.2-99.3%) |
+| Editor (bake) | Mono | baked | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 0.2 s | | |
+| Mac arm64 | Mono | baked | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 0.2 s | 0.69 s (was 3.7 s) | 93/93 smoke, 120/120 hops 0-120 |
+| Mac arm64 | IL2CPP | baked | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 0.1 s | 0.5 s (was 2.0 s) | 93/93 smoke, 120/120 hops 0-120 |
+| iOS simulator (arm64) | IL2CPP | baked | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 0.6 s | 4.95 s | 93/93 smoke (the 3 URP errors below) |
+| Android emulator (arm64) | IL2CPP | baked | `a5fe560f278ff5f7` | `56f0550cecbfa73e` | 0.6 s | 1.31 s | 93/93 smoke, 0 errors |
+| Mac arm64, `-mw-live` | IL2CPP | generated | `a236654692307307` (`f0c6d0a4`, 1534 stops) | `981247ce298a6b19` | 1.9 s | | 92-93/93 |
 
-The Mac players' `world.txt` and `course.txt` are byte-identical. Generating live on IL2CPP still builds another climb
-(the last row), which is why players load the bake.
+All four players' `world.txt` and `course.txt` are byte-identical. Android's course.txt (before the rebase) first differed only in the Euler angles of 170 pieces, in the last digit
+(`34.9990273` against `34.9990311`): `Transform.eulerAngles` is a native atan2/asin conversion and Android's libm rounds
+differently, while the rotations themselves are the same to the bit. CourseHash now hashes and lists rotations as
+quaternions. Generating live on IL2CPP still builds another climb (the last row), which is why players load the bake.
 
 ### What the check found before the bake (December 2026, build 34 from main's atmosphere merge): the course was NOT the same everywhere
 

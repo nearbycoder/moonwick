@@ -127,6 +127,14 @@ smoke_android() {
   # monkey exits with -5 on recent images, so start the launcher activity by name
   local act; act=$("$adb" -s $emu shell cmd package resolve-activity --brief $PKG | tail -1 | tr -d '\r')
   "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
+  # A freshly booted emulator has twice paused and closed the game a few seconds after launch (no crash, nothing in the
+  # game's log; ActivityManager's side goes to am.txt). If it's gone after half a minute, start it once more.
+  sleep 30
+  if [ -z "$("$adb" -s $emu shell pidof $PKG | tr -d '\r')" ] && ! "$adb" -s $emu shell ls $files/smoke.json >/dev/null 2>&1; then
+    echo "the game stopped right after launch; starting it again"
+    "$adb" -s $emu shell touch $files/smoke.flag   # the first launch used it up
+    "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1
+  fi
   local done=1; wait_for "${MW_SMOKE_WAIT:-2400}" sh -c "'$adb' -s $emu shell ls $files/smoke.json" \
     || { done=0; echo "no smoke.json after ${MW_SMOKE_WAIT:-2400}s (MW_SMOKE_WAIT)"; }
   sleep 2
@@ -135,6 +143,7 @@ smoke_android() {
     "$adb" -s $emu pull $files/$f "$dir/" >/dev/null 2>&1
   done
   "$adb" -s $emu logcat -d -s Unity > "$dir/log.txt" 2>/dev/null
+  "$adb" -s $emu logcat -d -s ActivityManager ActivityTaskManager > "$dir/am.txt" 2>/dev/null
   "$adb" -s $emu shell am force-stop $PKG
   "$adb" -s $emu shell am start -W -n "$act" >/dev/null 2>&1; sleep 30
   "$adb" -s $emu exec-out screencap -p > "$dir/emulator.png"
