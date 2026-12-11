@@ -22,6 +22,8 @@ namespace MW
         public Bounds bounds;
         public List<Collider> colliders = new List<Collider>();
         public List<Renderer> renderers = new List<Renderer>();
+        // what casts its shadow, and how when it does: its own renderers, or their shadows-only twins (Kit.ShadowProxies)
+        public List<Renderer> casters = new List<Renderer>(); public List<UnityEngine.Rendering.ShadowCastingMode> casterModes = new List<UnityEngine.Rendering.ShadowCastingMode>();
         public bool casting = true;         // phones turn this off for junk far from Wick (World.NearShadows)
         // per-mechanic state
         float stood, standTime, gone, sink, lastLand = -9, charge, fallVel, struck = -9, regrow = 1; bool falling, touched;
@@ -169,6 +171,7 @@ namespace MW
         void Show(bool on)
         {
             foreach (var r in renderers) r.enabled = on;
+            foreach (var r in casters) r.enabled = on;
             foreach (var c in colliders) c.enabled = on;
             mover.localPosition = basePos;
         }
