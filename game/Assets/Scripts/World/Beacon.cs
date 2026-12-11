@@ -9,7 +9,7 @@ namespace MW
     public class Beacon : MonoBehaviour
     {
         public int index; public Node node; public bool lit;
-        public Transform flame; Light glow; Renderer halo; Transform anchor; Vector3 local;
+        public Transform flame; Light glow; Renderer halo; internal Transform anchor; internal Vector3 local;
         static Material haloMat;
 
         public Vector3 Spawn => transform.position + Vector3.up * .05f + (node != null ? (node.Depart - transform.position).Flat().normalized * .9f : Vector3.forward);
@@ -252,7 +252,7 @@ namespace MW
     /// A glowing ember in a cage, usually somewhere risky. Each one buys a trip back to your last beacon.
     public class Ember : MonoBehaviour
     {
-        public int id; Transform anchor; Vector3 local; Transform spin; Light lamp;
+        public int id; internal Transform anchor; internal Vector3 local; Transform spin; Light lamp;
         static Material glowMat;   // one for every ember, so they batch
         public static Ember Make(int id, Vector3 at, Transform anchor, Transform parent)
         {

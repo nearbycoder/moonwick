@@ -127,6 +127,10 @@ namespace MW
                 foreach (var m in r.sharedMaterials) if (m && m.name.EndsWith("(landmark)")) { landmarks++; if (r.gameObject.layer == Kit.SmallLayer) landmarksSmall++; break; }
             Check(landmarks > 0 && landmarksSmall == 0, $"night landmarks stay off the cull layer ({landmarks} brightened, {landmarksSmall} on it)");
             Check(Mathf.Abs(Course.LastLaid - Course.ExpectedHops) <= Course.ExpectedHops / 50, $"the loading bar's hop estimate {Course.ExpectedHops} matches the build ({Course.LastLaid} laid)");
+            // players load the bake; the editor generates, and the bake has to be what it generates (Moonwick > Bake course)
+            var co = Game.I.course; var bt = Resources.Load<TextAsset>(Course.BakeResource); var bh = Course.Header(bt ? bt.bytes : null);
+            Check(bh.fingerprint == co.Fingerprint && bh.world == co.WorldPrint && bh.exact == co.WorldExact,
+                  $"the bake is this course ({co.Source} {co.Fingerprint} world {co.WorldPrint}; baked {bh.fingerprint} world {bh.world})");
         }
         // the hints and footers name the buttons on the pad in your hands
         IEnumerator Glyphs()

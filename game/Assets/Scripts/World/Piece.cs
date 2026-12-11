@@ -45,6 +45,7 @@ namespace MW
 
         public void Begin()
         {
+            Course.LogBegin(this);
             mover ??= model;
             basePos = mover.localPosition; baseRot = mover.localRotation; baseScale = mover.localScale;
             surface.kind = def.surf;

@@ -32,15 +32,23 @@ namespace MW
         public static Piece Spawn(PieceDef def, Zone z, Transform parent, Vector3 pos, float yaw, float scale, bool collide, Rng rng)
         {
             LoadProf.Push("instantiate");
-            try { return SpawnInner(def, z, parent, pos, yaw, scale, collide, rng); }
+            try { return SpawnInner(def, z, parent, pos, Quaternion.Euler(0, yaw, 0), Vector3.one * scale, collide, rng, null, false); }
             finally { LoadProf.Pop(); }
         }
-        static Piece SpawnInner(PieceDef def, Zone z, Transform parent, Vector3 pos, float yaw, float scale, bool collide, Rng rng)
+        /// A piece from the baked course: its pose (local to the zone root) and its model's tilt exactly as they were
+        /// laid out, so the colliders are made in place and no random numbers are drawn.
+        public static Piece Respawn(PieceDef def, Zone z, Transform parent, Vector3 localPos, Quaternion localRot, Vector3 localScale, Quaternion modelRot, bool collide)
+        {
+            LoadProf.Push("instantiate");
+            try { return SpawnInner(def, z, parent, localPos, localRot, localScale, collide, null, modelRot, true); }
+            finally { LoadProf.Pop(); }
+        }
+        static Piece SpawnInner(PieceDef def, Zone z, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, bool collide, Rng rng, Quaternion? modelRot, bool local)
         {
             var root = new GameObject(def.model);
             root.transform.SetParent(parent, false);
-            root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
-            root.transform.localScale = Vector3.one * scale;
+            if (local) root.transform.SetLocalPositionAndRotation(pos, rot); else root.transform.SetPositionAndRotation(pos, rot);
+            root.transform.localScale = scale;
             var piece = root.AddComponent<Piece>();
             piece.def = def; piece.zone = z; piece.mech = def.mech;
             var prefab = Load(z.id, def.model);
@@ -55,7 +63,8 @@ namespace MW
             if (def.part != null) piece.mover = Find(model, def.part);
             piece.mover ??= model;
             // a small random tilt makes the junk look tossed rather than placed
-            if (def.tilt > 0 && def.mech is Mech.None or Mech.Crumble or Mech.Slippery)
+            if (modelRot.HasValue) model.localRotation = modelRot.Value;
+            else if (def.tilt > 0 && def.mech is Mech.None or Mech.Crumble or Mech.Slippery)
                 model.localRotation = Quaternion.Euler(rng.Range(-def.tilt, def.tilt), 0, rng.Range(-def.tilt, def.tilt)) * model.localRotation;
 
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
@@ -231,12 +240,11 @@ namespace MW
 
         public struct Spot { public Vector3 p; public int around; public Collider on; }
 
-        /// Removes the collider a primitive comes with. While the course is being laid out, the removal waits for the
-        /// next 12-hop boundary instead of the end of the frame (where Destroy would do it): the course was tuned with
-        /// these spheres in the way until then, and this keeps it the same however the loader's frames fall.
-        public static readonly List<Collider> Leftovers = new List<Collider>(); public static bool Building;
-        public static void Unsolid(Collider c) { if (!c) return; if (Building) Leftovers.Add(c); else Object.Destroy(c); }
-        public static void ClearLeftovers() { foreach (var c in Leftovers) if (c) Object.DestroyImmediate(c); Leftovers.Clear(); Physics.SyncTransforms(); }
+        /// Removes the collider a primitive comes with, at once. (Destroy would wait for the end of the frame, and until
+        /// then the course builder's probes could hit it; how many it hit depended on where the loader's frames fell and,
+        /// on a player that had stripped SphereCollider, whether there was one at all.)
+        public static bool Building;
+        public static void Unsolid(Collider c) { if (c) Object.DestroyImmediate(c); }
 
         // ---------------------------------------------------------------- collision meshes, cooked ahead
         struct BakeJob : IJobParallelFor
