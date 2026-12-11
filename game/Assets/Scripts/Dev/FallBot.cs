@@ -96,7 +96,7 @@ namespace MW
         /// ahead is skipped (keeping the speed and the fall's top) to save simulating it frame by frame.
         static bool SkipAhead(Course c, Wick w)
         {
-            if (w.grounded || w.vel.y > -Wick.Terminal + .5f) return false;
+            if (w.grounded || w.vel.y > -Feel.Now.Terminal + .5f) return false;
             foreach (var r in c.zoneRoots) if (!r.gameObject.activeSelf) r.gameObject.SetActive(true);
             Vector3 p = w.transform.position, v = w.vel, dir = v.normalized;
             float far = (p.y - (Zones.SeaY - 2)) / Mathf.Max(.1f, -dir.y);

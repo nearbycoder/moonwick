@@ -32,7 +32,7 @@ namespace MW
         public Transform[] zoneRoots;
         public Vector3 moonCentre; public float moonRadius; public Transform moonWick; public Piece moon;
         public float progress; public string status = "";
-        public const int ExpectedHops = 1572;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
+        public const int ExpectedHops = 1542;   // stops laid by the main loop (the moon's stair and ledge come after); Gauntlet checks it
         public static int LastLaid;              // what the last build actually laid
         public static float YieldMs = 12;
         public static bool OldYields;   // for timing: a frame every 12 hops, as the loader used to
@@ -564,10 +564,11 @@ namespace MW
                    System.Func<Piece, Kit.Spot, List<Kit.Spot>, bool> accept = null)
         {
             LoadProf.Push("place");
-            try { return PlaceInner(def, z, depart, heading, gap, dy, hop, out piece, out land, out spots, flexible); }
+            try { return PlaceInner(def, z, depart, heading, gap, dy, hop, out piece, out land, out spots, flexible, accept); }
             finally { LoadProf.Pop(); }
         }
-        bool PlaceInner(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible)
+        bool PlaceInner(PieceDef def, Zone z, Vector3 depart, Vector2 heading, float gap, float dy, Hop hop, out Piece piece, out Kit.Spot land, out List<Kit.Spot> spots, bool flexible,
+                        System.Func<Piece, Kit.Spot, List<Kit.Spot>, bool> accept)
         {
             piece = null; land = default; spots = null; usedDepart = depart;
             swPlace.Start(); try {
