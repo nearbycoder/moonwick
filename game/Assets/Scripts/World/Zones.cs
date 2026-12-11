@@ -258,10 +258,12 @@ namespace MW
             // 11 — the dark
             var m = Add("z11_mothglass", "The Moth-Glass Dark", "it only believes in what it can see", 1130, 1250, Mech.MothGlass, new Look
             {
-                zenith = H("#020208"), horizon = H("#100C1C"), below = H("#050408"), sun = H("#6C5A8A"), sunIntensity = .25f, sunPitch = 60, sunYaw = 0,
-                ambSky = H("#2C2244"), ambEq = H("#201A32"), ambGround = H("#06050A"), fog = H("#0C0A14"), fogStart = 18, fogDensity = .012f,
+                // a dim violet backdrop (sky, haze and the whirlwind's wall) so the spire and the next landing read as
+                // silhouettes; the junk itself stays dark until Wick's lantern reaches it
+                zenith = H("#110D2E"), horizon = H("#30265A"), below = H("#161126"), sun = H("#6C5A8A"), sunIntensity = .25f, sunPitch = 60, sunYaw = 0,
+                ambSky = H("#2C2244"), ambEq = H("#201A32"), ambGround = H("#06050A"), fog = H("#1E1834"), fogStart = 18, fogDensity = .012f,
                 cloudTop = H("#1E1A34"), cloudShade = H("#08070E"), stars = .5f, cirrus = 0, saturation = 4, contrast = 16, bloom = 1.4f, lantern = 2.4f, exposure = .35f,
-                fillIntensity = .5f, fillColor = H("#8E7CC8"), rim = .8f
+                fillIntensity = .7f, fillColor = H("#8E7CC8"), rim = 1.1f
             }, .85f);
             m.ambience = "amb_dark";
             m.kit.AddRange(new[]
