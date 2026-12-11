@@ -36,15 +36,17 @@ const ICONS = {
 const ua = navigator.userAgent, touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
 const os = /iPhone|iPad|iPod/.test(ua) || touchMac ? 'ios' : /Android/i.test(ua) ? 'android' : /Windows/.test(ua) ? 'windows'
   : /Macintosh/.test(ua) ? 'mac' : /Linux|CrOS|X11/.test(ua) ? 'linux' : '';
-const LABEL = { mac: 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', android: 'Download for Android', ios: TESTFLIGHT ? 'Get it on TestFlight' : 'Get it for iPhone' };
+const LABEL = { mac: 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', android: 'Download for Android', ios: TESTFLIGHT ? 'Get it on TestFlight' : 'Play in your browser' };
 const card = os && $(`[data-os="${os}"]`);
 if (card) {
   card.classList.add('mine');
-  const href = os === 'ios' ? (TESTFLIGHT || '#dl-ios') : card.querySelector('.btn').href;
+  // Until there's a TestFlight, an iPhone's easiest way in is the browser version (the other is building it in Xcode)
+  const href = os === 'ios' ? (TESTFLIGHT || 'play/') : card.querySelector('.btn').href;
   $$('[data-get]').forEach(a => { a.href = href; });
   $('#get-label').textContent = LABEL[os];
   $('#get-label-2').textContent = LABEL[os];
   if (ICONS[os]) $('#get .os-icon').innerHTML = ICONS[os];
+  if (os === 'ios' && !TESTFLIGHT) $$('[data-play-web]').forEach(a => { a.hidden = true; });   // the main button already says it
 }
 
 // The latest release: its version and how big each download is. Quietly does nothing if GitHub can't be reached.

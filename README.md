@@ -3,6 +3,7 @@
 <p align="center"><b>Climb the junk of the world. Light the moon.</b></p>
 
 <p align="center">
+  <a href="https://nearbycoder.github.io/moonwick/play/"><b>Play in your browser</b></a> ·
   <a href="https://github.com/nearbycoder/moonwick/releases/latest"><b>Download</b></a> ·
   <a href="https://nearbycoder.github.io/moonwick/"><b>Website</b></a> ·
   <a href="https://nearbycoder.github.io/moonwick/#trailer"><b>Trailer</b></a> ·
@@ -39,6 +40,7 @@ Moonwick is free and open source, for **Mac, Windows, Linux, Android, iPhone and
 | **Linux** | [Moonwick-Linux.tar.gz](https://github.com/nearbycoder/moonwick/releases/latest/download/Moonwick-Linux.tar.gz) · [AppImage](https://github.com/nearbycoder/moonwick/releases/latest/download/Moonwick-x86_64.AppImage) | x86_64. Also runs on Android handhelds through [DroidDeck](https://github.com/Droid-Deck/DroidDeck) |
 | **Android** | [Moonwick-Android.apk](https://github.com/nearbycoder/moonwick/releases/latest/download/Moonwick-Android.apk) | Android 7.1 or later, 64-bit |
 | **iPhone & iPad** | [Moonwick-iOS.zip](https://github.com/nearbycoder/moonwick/releases/latest/download/Moonwick-iOS.zip) | An Xcode project to build onto your own device, iOS 15 or later |
+| **Browser** | [Play now](https://nearbycoder.github.io/moonwick/play/) | Chrome, Edge, Firefox or Safari with WebGL 2. About 75 MB, saves in the browser. Build it with `tools/release_build.sh web` |
 
 ## The climb
 

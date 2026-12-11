@@ -8,11 +8,12 @@
 #   Moonwick-Android.apk                 arm64, IL2CPP, signed with the Moonwick release key
 #   Moonwick-iOS-Development.ipa         iPhone and iPad, IL2CPP, signed with the team's development profile
 #   iOS/, Moonwick-iOS.zip               the Xcode project, for TestFlight and the App Store
+#   Web/, Moonwick-Web.zip               the browser build (WebGL 2); the website serves it at /play
 #   release.txt                          what was built, from which commit, with sizes and checksums
 #
-#   tools/release_build.sh [mac] [windows] [linux] [android] [ios] [--notarize PROFILE [--keychain KEYCHAIN]]
+#   tools/release_build.sh [mac] [windows] [linux] [android] [ios] [web] [--notarize PROFILE [--keychain KEYCHAIN]]
 #
-# With no targets it builds all five, in parallel: the Mac app in game/, every other platform in its own copy of the
+# With no targets it builds all six, in parallel: the Mac app in game/, every other platform in its own copy of the
 # project under build/platforms/<target>, so the Unity instances don't fight over Library/. Logs go to build/logs/.
 #
 # Versions: MW_VERSION (default from `git describe`, see ProjectSetup.Version) and MW_BUILD (default: the commit count).
@@ -36,14 +37,14 @@ KEYDIR="$HOME/.moonwick/android"
 targets=(); notary=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    mac|windows|linux|android|ios) targets+=("$1") ;;
+    mac|windows|linux|android|ios|web) targets+=("$1") ;;
     --notarize) notary+=(--keychain-profile "$2"); shift ;;
     --keychain) notary+=(--keychain "$2"); shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
-[ ${#targets[@]} -eq 0 ] && targets=(mac windows linux android ios)
+[ ${#targets[@]} -eq 0 ] && targets=(mac windows linux android ios web)
 
 export MW_VERSION=${MW_VERSION:-}
 export MW_BUILD=${MW_BUILD:-$(git rev-list --count HEAD)}
@@ -169,10 +170,18 @@ build_ios() {
   (cd "$work/ipa" && zip -qry -X "$OUT/Moonwick-iOS-Development.ipa" Payload) || return 1
 }
 
+build_web() {
+  local p="$ROOT/build/platforms/web/game"
+  rm -rf "$OUT/Web"
+  MW_OUT="$OUT" unity "$p" WebGL Web web || return 1
+  rm -f "$OUT/Moonwick-Web.zip"
+  (cd "$OUT/Web" && zip -qr -X "$OUT/Moonwick-Web.zip" .) || return 1
+}
+
 artifacts() {   # the downloads a target makes
   case "$1" in
     mac) echo Moonwick-Mac.dmg Moonwick-Mac.zip ;;  windows) echo Moonwick-Windows.zip ;;  linux) echo Moonwick-Linux.tar.gz Moonwick-x86_64.AppImage ;;
-    android) echo Moonwick-Android.apk ;;  ios) echo Moonwick-iOS.zip Moonwick-iOS-Development.ipa ;;
+    android) echo Moonwick-Android.apk ;;  ios) echo Moonwick-iOS.zip Moonwick-iOS-Development.ipa ;;  web) echo Moonwick-Web.zip ;;
   esac
 }
 
@@ -196,7 +205,7 @@ line() { printf '%-30s %6s MB  sha256 %s%s\n' "$1" "$(( $(stat -f %z "$OUT/$1") 
     if [ -f "$OUT/$f" ]; then line "$f"; else printf '%-30s not built (%s failed or could not sign)\n' "$f" "$t"; fi
   done; done
   older=()
-  for t in mac windows linux android ios; do
+  for t in mac windows linux android ios web; do
     [[ " ${targets[*]} " == *" $t "* ]] && continue
     for f in $(artifacts "$t"); do [ -f "$OUT/$f" ] && older+=("$f"); done
   done

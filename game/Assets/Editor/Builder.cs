@@ -48,6 +48,10 @@ namespace MW.EditorTools
             PlayerSettings.WebGL.dataCaching = true;
             PlayerSettings.WebGL.initialMemorySize = 256;
             PlayerSettings.WebGL.powerPreference = WebGLPowerPreference.HighPerformance;
+            PlayerSettings.WebGL.template = "PROJECT:Moonwick";   // Assets/WebGLTemplates/Moonwick: the site's loading screen
+            PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
+            PlayerSettings.WebGL.nameFilesAsHashes = false;
+            PlayerSettings.WebGL.showDiagnostics = false;
             Player(BuildTarget.WebGL, "Web");
         }
 

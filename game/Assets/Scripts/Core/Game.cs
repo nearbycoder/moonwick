@@ -635,6 +635,7 @@ namespace MW
         static readonly int[] CapFps = { -1, 30, 60, 120, 144, -1 };
         public static int Level; public static float FakeFps;   // FakeFps: tests pretend the title runs this slowly (-mw-fakefps)
         public static bool Phone => Level == 5;
+        public static bool Web => Application.platform == RuntimePlatform.WebGLPlayer;
 
         // ---------------------------------------------------------------- phones: resolution that follows the frame time
         /// On phones the picture is drawn at a fraction of the screen and scaled up. Adapt() watches how long frames take:
@@ -685,8 +686,12 @@ namespace MW
         public static void Apply(int q)
         {
             if (Application.isMobilePlatform) q = 5;
-            Level = Mathf.Clamp(q, 0, QualitySettings.names.Length - 1);
-            if (QualitySettings.GetQualityLevel() != Level) QualitySettings.SetQualityLevel(Level, true);
+            // A browser build only has the Web and Phone levels, so its list is numbered differently. Level stays the
+            // level's place in the full list: Ultra, High and Medium draw as Web there, Low as Phone.
+            if (Web) q = q >= 3 ? 5 : 4;
+            Level = Mathf.Clamp(q, 0, Web ? 5 : QualitySettings.names.Length - 1);
+            int index = Web ? Mathf.Max(0, System.Array.IndexOf(QualitySettings.names, Level == 5 ? "Phone" : "Web")) : Level;
+            if (QualitySettings.GetQualityLevel() != index) QualitySettings.SetQualityLevel(index, true);
             if (Bot.Running) return;   // the bot runs flat out
             var s = Save.Data.settings;
             if (Application.isMobilePlatform) { QualitySettings.vSyncCount = 0; Application.targetFrameRate = s.battery == 1 ? 30 : 60; return; }

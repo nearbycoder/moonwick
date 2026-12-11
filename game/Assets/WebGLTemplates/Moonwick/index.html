@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a1c">
+<meta name="description" content="Play Moonwick in your browser: climb a mile of the world's junk and light the moon again. Free, no account.">
+<title>Play Moonwick in your browser</title>
+<link rel="icon" href="TemplateData/icon-64.png">
+<link rel="apple-touch-icon" href="TemplateData/icon-180.png">
+<style>
+@font-face { font-family: "Young Serif"; src: url(TemplateData/YoungSerif.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Nunito; src: url(TemplateData/Nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+:root { --night: #0b0a1c; --ivory: #f5ecd7; --ivory-2: #d9ceb4; --muted: #a9a2c4; --brass-l: #f3cf86; --ember: #ff9d3f; --ember-hot: #ffd27e;
+  --serif: "Young Serif", Georgia, serif; --sans: Nunito, ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--night); color: var(--ivory); font: 600 16px/1.5 var(--sans); overflow: hidden;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+#unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: var(--night); outline: none; touch-action: none; }
+a { color: inherit; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; border: 0; cursor: pointer; text-decoration: none; white-space: nowrap;
+  font: 800 17px/1 var(--sans); padding: 15px 26px; border-radius: 999px; color: #2b1204;
+  background: linear-gradient(180deg, var(--ember-hot), var(--ember) 55%, #f07f2a);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), 0 0 0 1px rgb(255 190 110 / .5), 0 10px 34px rgb(255 140 40 / .38); }
+.btn.quiet { color: var(--ivory); background: rgb(20 16 44 / .4); box-shadow: inset 0 0 0 1.5px rgb(245 236 215 / .28); }
+.btn:hover { filter: brightness(1.06); }
+.btn:focus-visible { outline: 3px solid var(--ember-hot); outline-offset: 3px; }
+
+/* the loading screen: the key art under the night, the logo, a lantern-coloured bar */
+#loader { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px; text-align: center;
+  background: linear-gradient(180deg, rgb(11 10 28 / .55), rgb(11 10 28 / .92) 70%), url(TemplateData/keyart.webp) center / cover, var(--night);
+  transition: opacity .6s ease; }
+#loader.gone { opacity: 0; pointer-events: none; }
+.box { width: min(620px, 100%); display: grid; justify-items: center; gap: 18px; }
+.logo { width: min(440px, 80vw); height: auto; filter: drop-shadow(0 8px 40px rgb(255 160 60 / .35)); }
+.bar { width: min(380px, 80vw); height: 6px; border-radius: 6px; background: rgb(245 236 215 / .14); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--ember), var(--ember-hot));
+  box-shadow: 0 0 16px var(--ember); transition: width .25s ease; }
+#status { margin: 0; color: var(--ivory-2); font-size: 15px; min-height: 1.5em; }
+.hint { margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 34em; }
+.hint kbd { font: 700 .86em ui-monospace, Menlo, monospace; background: rgb(245 236 215 / .09); border: 1px solid rgb(245 236 215 / .16); border-bottom-width: 2px; padding: .05em .4em; border-radius: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+#start { display: none; }
+#loader.ready #start { display: inline-flex; }
+#loader.ready .bar { display: none; }
+#loader.failed .bar { display: none; }
+#loader.failed #status { color: #ffb4a0; max-width: 34em; }
+
+/* a small toolbar while playing: back to the site, full screen */
+#tools { position: fixed; z-index: 1; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); display: flex; gap: 8px;
+  opacity: .0; transition: opacity .3s; }
+body.playing #tools { opacity: .55; }
+body.playing #tools:hover, body.playing #tools:focus-within { opacity: 1; }
+#tools a, #tools button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; border: 0; cursor: pointer; color: var(--ivory);
+  background: rgb(11 10 28 / .55); box-shadow: inset 0 0 0 1px rgb(245 236 215 / .22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+#tools svg { width: 18px; height: 18px; }
+body.locked #tools { display: none; }
+/* on touch screens the game has its own pause button in that corner */
+@media (hover: none), (pointer: coarse) { #tools { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+
+<div id="tools">
+  <button type="button" id="fs" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <a href="../" title="Back to the Moonwick site" aria-label="Back to the Moonwick site"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+</div>
+
+<div id="loader" role="dialog" aria-label="Loading Moonwick">
+  <div class="box">
+    <img class="logo" src="TemplateData/logo.webp" alt="Moonwick" width="1600" height="533">
+    <div class="bar" aria-hidden="true"><i id="fill"></i></div>
+    <p id="status" role="status">Loading the climb…</p>
+    <div class="row"><button class="btn" id="start" type="button">Begin the climb</button></div>
+    <p class="hint" id="hint"></p>
+  </div>
+</div>
+
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+(function () {
+  var canvas = document.getElementById("unity-canvas");
+  var loader = document.getElementById("loader"), fill = document.getElementById("fill");
+  var status = document.getElementById("status"), hint = document.getElementById("hint"), start = document.getElementById("start");
+  var touch = matchMedia("(pointer: coarse)").matches || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+  hint.innerHTML = touch
+    ? "Turn your phone sideways. Left thumb moves, right thumb looks, tap Jump. Saves itself in this browser."
+    : "<kbd>WASD</kbd> move · mouse looks · <kbd>Space</kbd> jump (hold to charge) · <kbd>Esc</kbd> pause. A gamepad works too. Your climb saves in this browser.";
+
+  function fail(msg) {
+    loader.classList.add("failed");
+    status.innerHTML = msg + ' <a href="../#download">Download Moonwick instead</a> — it runs best as an app.';
+  }
+
+  // WebGL 2 is the floor. Without it, say so in plain words instead of Unity's alert.
+  var probe = document.createElement("canvas").getContext("webgl2");
+  if (!probe) { fail("This browser can't run WebGL 2, which Moonwick needs."); return; }
+
+  var config = {
+    arguments: [],
+    dataUrl: "Build/{{{ DATA_FILENAME }}}",
+    frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+    codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+    symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    autoSyncPersistentDataPath: true,   // the save file goes to IndexedDB as soon as it's written
+    showBanner: function (msg, type) { if (type === "error") console.error(msg); else console.warn(msg); },
+  };
+  // Phones draw at a lower resolution: the game's own quality settings take it from there.
+  if (touch) config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+
+  var instance = null;
+  createUnityInstance(canvas, config, function (p) {
+    fill.style.width = Math.round(p * 100) + "%";
+    status.textContent = p < .9 ? "Loading the climb… " + Math.round(p * 100) + "%" : "Lighting the lantern…";
+  }).then(function (u) {
+    instance = u;
+    // A click starts the game: browsers only let sound play after one, and it gives the canvas the keyboard.
+    loader.classList.add("ready");
+    status.textContent = "Ready.";
+    start.focus();
+  }).catch(function (e) {
+    console.error(e);
+    fail("Moonwick couldn't start here (" + String(e).slice(0, 140) + ").");
+  });
+
+  function begin() {
+    loader.classList.add("gone");
+    document.body.classList.add("playing");
+    canvas.focus();
+    if (touch && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().then(function () {
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {});
+      }).catch(function () {});
+    }
+  }
+  start.addEventListener("click", begin);
+  document.getElementById("fs").addEventListener("click", function () {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(function () {});
+    canvas.focus();
+  });
+  document.addEventListener("pointerlockchange", function () { document.body.classList.toggle("locked", !!document.pointerLockElement); });
+  // Keys like Space and the arrows would otherwise scroll or click whatever has focus.
+  window.addEventListener("keydown", function (e) { if (document.body.classList.contains("playing") && [" ", "ArrowUp", "ArrowDown", "Tab"].indexOf(e.key) >= 0) e.preventDefault(); }, { passive: false });
+})();
+</script>
+</body>
+</html>
