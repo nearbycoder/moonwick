@@ -263,7 +263,7 @@ namespace MW
         {
             float a = WickRig.AirFrames > 0 ? 100f * WickRig.AirHits / WickRig.AirFrames : 0, b = WickRig.AllAirFrames > 0 ? 100f * WickRig.AllAirHits / WickRig.AllAirFrames : 0;
             return $"MW FEEL marker: {a:0.0}% of airborne frames had a marker in airtimes that ended on something ({WickRig.AirHits}/{WickRig.AirFrames}); " +
-                   $"{b:0.0}% over every airtime, sea falls included ({WickRig.AllAirHits}/{WickRig.AllAirFrames})";
+                   $"{b:0.0}% over every airtime, sea falls included ({WickRig.AllAirHits}/{WickRig.AllAirFrames}); Wick unwedged {Wick.Unwedged} times";
         }
 
         /// What the marker costs: render time with it shown and hidden (best of a few), and its two casts a frame.

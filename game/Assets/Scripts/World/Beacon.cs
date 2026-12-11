@@ -26,6 +26,9 @@ namespace MW
             {
                 var m = Instantiate(prefab, g.transform, false).transform;
                 b.flame = Kit.Find(m, "beacon_Flame");
+                // a flame casts no shadow; the lantern casts its own in one draw
+                foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+                    if (b.flame && r.transform.IsChildOf(b.flame)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; else Kit.CastThroughTwin(r);
             }
             else
             {
@@ -34,7 +37,7 @@ namespace MW
                 s.GetComponent<Renderer>().sharedMaterial = Kit.StandIn(new Color(.7f, .7f, .72f));
             }
             if (b.flame) { b.flameScale = b.flame.localScale; b.flame.gameObject.SetActive(false); }
-            haloMat ??= new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.5f, .5f) };
+            if (!haloMat) { haloMat = new Material(Shader.Find("MW/Glow")) { color = new Color(3f, 1.5f, .5f) }; haloMat.SetFloat("_Near", 10); }
             var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Kit.Unsolid(h.GetComponent<Collider>());
             h.transform.SetParent(g.transform, false); h.transform.localPosition = Vector3.up * .85f; h.transform.localScale = Vector3.one * 1.6f;
             b.halo = h.GetComponent<Renderer>(); b.halo.sharedMaterial = haloMat; b.halo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; b.halo.enabled = false;
@@ -257,7 +260,11 @@ namespace MW
             var e = g.AddComponent<Ember>(); e.id = id; e.anchor = anchor; if (anchor) e.local = anchor.InverseTransformPoint(at);
             var prefab = Kit.Load("shared", "ember");
             e.spin = new GameObject("spin").transform; e.spin.SetParent(g.transform, false);
-            if (prefab) Instantiate(prefab, e.spin, false).transform.localScale = Vector3.one * 1.4f;
+            if (prefab)
+            {
+                var m = Instantiate(prefab, e.spin, false).transform; m.localScale = Vector3.one * 1.4f;
+                foreach (var r in m.GetComponentsInChildren<Renderer>(true)) Kit.CastThroughTwin(r);
+            }
             var h = GameObject.CreatePrimitive(PrimitiveType.Sphere); Kit.Unsolid(h.GetComponent<Collider>());
             h.transform.SetParent(e.spin, false); h.transform.localPosition = Vector3.up * .25f; h.transform.localScale = Vector3.one * .9f;
             glowMat ??= new Material(Shader.Find("MW/Glow")) { name = "Ember glow", color = new Color(3f, 1.1f, .3f) };

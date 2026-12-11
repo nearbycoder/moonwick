@@ -78,8 +78,95 @@ namespace MW
                 LoadProf.Pop();
             }
             if (z.index >= 8) Landmarks(piece);
+            ShadowProxies(piece);
             piece.bounds = WorldBounds(piece);
             return piece;
+        }
+
+        // ---------------------------------------------------------------- shadows in one draw per part
+        /// A junk model is one mesh with a submesh per material (seven on average), and each submesh is its own draw in
+        /// every shadow cascade. The shadow doesn't care about materials, so each such part casts through a shadows-only
+        /// twin instead: the same vertices with every submesh joined into one (shared per mesh), drawn with one shared
+        /// material. Same shadow, about a seventh of the shadow draws. Proxies off: every submesh casts, as before.
+        public static bool Proxies = true;
+        static readonly Dictionary<(Mesh, long), Mesh> joined = new Dictionary<(Mesh, long), Mesh>();
+        static Material casterBack, casterBoth;
+        static readonly int CullId = Shader.PropertyToID("_Cull");
+        static void ShadowProxies(Piece piece)
+        {
+            piece.casters.Clear();
+            foreach (var r in piece.renderers)
+            {
+                if (r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off) continue;
+                var twin = Proxies ? ShadowTwin(r) : null;
+                if (twin) { r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; piece.casters.Add(twin); piece.casterModes.Add(UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly); twins.Add((piece, r, twin)); }
+                else { piece.casters.Add(r); piece.casterModes.Add(UnityEngine.Rendering.ShadowCastingMode.On); }
+            }
+        }
+        static readonly List<(Piece p, Renderer own, Renderer twin)> twins = new List<(Piece, Renderer, Renderer)>();
+        /// Switches the built course between the twins and every submesh casting (for A/B timing).
+        public static string SetProxies(bool on)
+        {
+            int n = 0;
+            foreach (var (p, own, twin) in twins)
+            {
+                if (!p || !own || !twin) continue;
+                int i = p.casters.IndexOf(on ? own : twin); if (i < 0) continue;
+                bool cast = p.casters[i].shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off;
+                p.casters[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                p.casters[i] = on ? twin : own; p.casterModes[i] = on ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+                if (cast) p.casters[i].shadowCastingMode = p.casterModes[i];
+                n++;
+            }
+            Proxies = on; return $"{n} parts now cast {(on ? "through their twins" : "every submesh")}";
+        }
+        /// For anything else made of junk models (beacons, embers): cast through a twin when that saves draws.
+        public static void CastThroughTwin(Renderer r)
+        {
+            if (!Proxies || r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off) return;
+            if (ShadowTwin(r)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        static Renderer ShadowTwin(Renderer r)
+        {
+            var mats = r.sharedMaterials; var mf = r.GetComponent<MeshFilter>();
+            if (mats.Length < 2 || !(r is MeshRenderer) || !mf || !mf.sharedMesh || !mf.sharedMesh.isReadable || mf.sharedMesh.subMeshCount != mats.Length) return null;
+            // the submeshes that cast (glass doesn't); a twin pays when two or more do
+            bool both = false; long mask = 0; int casting = 0;
+            for (int i = 0; i < mats.Length && i < 63; i++)
+            {
+                var m = mats[i]; if (!m) return null;
+                if (m.FindPass("ShadowCaster") < 0) continue;
+                if (m.shader.name != "MW/Prop") return null;
+                if (m.GetFloat(CullId) < .5f) both = true;
+                mask |= 1L << i; casting++;
+            }
+            if (casting < 2 || mats.Length > 63) return null;
+            if (!joined.TryGetValue((mf.sharedMesh, mask), out var mesh))
+            {
+                var src = mf.sharedMesh; mesh = null;
+                bool tris = true; for (int i = 0; i < src.subMeshCount; i++) if ((mask & 1L << i) != 0 && src.GetTopology(i) != MeshTopology.Triangles) tris = false;
+                if (tris)
+                {
+                    var idx = new List<int>(); for (int i = 0; i < src.subMeshCount; i++) if ((mask & 1L << i) != 0) idx.AddRange(src.GetTriangles(i));
+                    mesh = new Mesh { name = src.name + " (shadow)", indexFormat = src.vertexCount > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+                    mesh.vertices = src.vertices; mesh.normals = src.normals; mesh.SetTriangles(idx, 0, false); mesh.bounds = src.bounds;
+                    mesh.UploadMeshData(true);
+                }
+                joined[(src, mask)] = mesh;
+            }
+            if (!mesh) return null;
+            if (!casterBack)
+            {
+                casterBack = new Material(Shader.Find("MW/Prop")) { name = "Shadow caster", enableInstancing = true };
+                casterBoth = new Material(casterBack) { name = "Shadow caster (two-sided)" }; casterBoth.SetFloat(CullId, 0);
+            }
+            var g = new GameObject("shadow"); g.layer = r.gameObject.layer;
+            g.transform.SetParent(r.transform, false);
+            g.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var t = g.AddComponent<MeshRenderer>(); t.sharedMaterial = both ? casterBoth : casterBack;
+            t.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly; t.receiveShadows = false;
+            t.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; t.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            return t;
         }
 
         // In the night zones the glowing bits (flames, lamps, sun and star shards, rivet lights) burn 2.5x brighter, so

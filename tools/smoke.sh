@@ -146,6 +146,7 @@ smoke_static() {
   local zl tl; zl=$(unzip -l "$B/Moonwick-Windows.zip" 2>/dev/null); tl=$(tar -tvzf "$B/Moonwick-Linux.tar.gz" 2>/dev/null)
   has() { grep -qE "$2" <<<"$1"; }
   check "Windows exe is PE32+ x86-64" "file '$B/Windows/Moonwick.exe' | grep -q 'PE32+ executable.*x86-64'"
+  check "Windows exe's version info names Moonwick and Saltlantern" "python3 -c 'import sys; d = open(sys.argv[1], \"rb\").read(); u = lambda s: s.encode(\"utf-16-le\"); sys.exit(0 if u(\"ProductName\\0\") in d and u(\"Moonwick\\0\") in d and u(\"Saltlantern\\0\") in d else 1)' '$B/Windows/Moonwick.exe'"
   check "Windows zip holds Moonwick.exe, UnityPlayer.dll and the data" 'has "$zl" " Moonwick.exe$" && has "$zl" UnityPlayer.dll && has "$zl" "Moonwick_Data/(data.unity3d|level0|globalgamemanagers)"' 
   check "Windows zip has no DoNotShip folder" '! has "$zl" DoNotShip' 
   check "Linux binary is ELF 64-bit x86-64" "file '$B/Linux/Moonwick.x86_64' | grep -q 'ELF 64-bit LSB.*x86-64'"

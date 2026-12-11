@@ -86,6 +86,7 @@ namespace MW
             cc.enabled = false; transform.position = p; cc.enabled = true;
             vel = Vector3.zero; yaw = face; carrier = null; fallTop = p.y; clambering = false; grounded = false; airTime = 0;
             buffer = 0; coyote = 0; descendT = 0; heldFromGround = false;   // a press from before the warp doesn't follow us
+            haveSafe = false; wedgedT = 0;   // where he last stood was somewhere else
             Physics.SyncTransforms();
         }
 
@@ -233,6 +234,7 @@ namespace MW
             else if (carrier) { carrier = null; }
 
             if (grounded && groundPiece) groundPiece.Stand(this, dt);
+            Unwedge(before, dt);
             lanternRadius = Mathf.Lerp(2.4f, 5.2f, heat / HeatMax) * (floating ? .85f : 1);
             if (transform.position.y < Zones.SeaY - 3) Game.I.Sea();
         }
@@ -318,6 +320,27 @@ namespace MW
             }
             if (groundPiece) groundPiece.Land(this, landSpeed);
             Landed?.Invoke(Mathf.Max(0, fall), transform.position);
+        }
+
+        /// Wedged: falling, but the controller hasn't moved at all for a while. That happens when he ends up inside a
+        /// model's thick parts (the lighthouse gallery at the very first hop did it), where the controller can't get out
+        /// and the ground probe can't see a floor, so he'd hang there 'falling' for good. Put him back where he last
+        /// stood (on a moving piece, where that spot is now).
+        float wedgedT; Transform safeOn; Vector3 safeAt; bool haveSafe;
+        public static int Unwedged;
+        void Unwedge(Vector3 before, float dt)
+        {
+            if (grounded && !sliding)
+            {
+                safeOn = groundPiece && groundPiece.moving && ground ? ground.transform : null;
+                safeAt = safeOn ? safeOn.InverseTransformPoint(transform.position) : transform.position; haveSafe = true;
+            }
+            wedgedT = !grounded && vel.y < -5 && (transform.position - before).sqrMagnitude < 1e-6f ? wedgedT + dt : 0;
+            if (wedgedT < .4f || !haveSafe) return;
+            Vector3 to = safeOn ? safeOn.TransformPoint(safeAt) : safeAt;
+            Debug.Log($"MW WEDGED at {transform.position}, back to {to}");
+            Unwedged++;
+            Teleport(to + Vector3.up * .05f, yaw); haveSafe = true;
         }
 
         /// Moving junk shoves Wick out of the way instead of passing through him.

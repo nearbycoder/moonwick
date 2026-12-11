@@ -219,11 +219,15 @@ namespace MW
             timerTag.gameObject.SetActive(d.assisted);
             splitGroup.alpha = Mathf.MoveTowards(splitGroup.alpha, clock && d.settings.showTimer == 2 && Time.unscaledTime < splitUntil ? 1 : 0, Time.unscaledDeltaTime * 2);
             // the first minute teaches the moves, quietly; the hint lane keeps clear of subtitles and zone cards
-            string tip = Tip((float)d.time, w.puffedThisJump, d.falls, Time.time - w.hotAirAt < .2f && !In.Jump && d.seaFalls + d.falls < 400);
+            // the updraft hint waits until you've stood in the hot air for a second without holding jump
+            hotAirFor = Time.time - w.hotAirAt < .2f && !In.Jump ? hotAirFor + Time.deltaTime : 0;
+            string tip = Tip((float)d.time, w.puffedThisJump, d.falls, hotAirFor > HotAirHint && d.seaFalls + d.falls < 400);
             bool busy = subBack.gameObject.activeSelf || card.alpha > .01f;
             hintGroup.alpha = Mathf.MoveTowards(hintGroup.alpha, tip != null && w.idle < 60 && !busy ? 1 : 0, Time.unscaledDeltaTime * (busy ? 4 : 1.5f));
             if (tip != null) hint.Set(tip);
         }
+
+        float hotAirFor; public const float HotAirHint = 1f;
 
         /// The hint for this moment of a climb, with the right button in it (In.Glyph), or null.
         public static string Tip(float t, bool puffed, int falls, bool hotAir)
@@ -336,14 +340,14 @@ namespace MW
         enum Back { None, Left, Full }
         /// A page: its content in the centred column, and a full-screen backdrop behind it. Left: a dark panel fading out
         /// to the right over a light dim, so menus on the left read over any scenery. Full: an even dim, for centred pages.
-        GameObject Page(string name, Back back)
+        GameObject Page(string name, Back back, float panelW = .66f)
         {
             var g = Rect(name, column, Vector2.zero, Vector2.one).gameObject; pages[name] = g;
             var b = Rect(name + " back", backRoot, Vector2.zero, Vector2.one).gameObject; backs[name] = b;
             if (back == Back.Left)
             {
                 var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .35f)); Fill(dim.rectTransform);
-                var panel = Img("Panel", b.transform, new Color(.012f, .018f, .04f, .88f)); panel.sprite = Art.FadeRight; panel.rectTransform.anchorMax = new Vector2(.66f, 1);
+                var panel = Img("Panel", b.transform, new Color(.012f, .018f, .04f, .88f)); panel.sprite = Art.FadeRight; panel.rectTransform.anchorMax = new Vector2(panelW, 1);
             }
             else if (back == Back.Full) { var dim = Img("Dim", b.transform, new Color(.02f, .025f, .05f, .74f)); Fill(dim.rectTransform); }
             return g;
@@ -588,7 +592,7 @@ namespace MW
         Text[] splitCols;
         void BuildStats()
         {
-            var p = Page("stats", Back.Left);
+            var p = Page("stats", Back.Left, .97f);   // the splits table sits right of centre: keep the scenery dark behind it too
             var t = Label(p.transform, "Your climb", serif, 80, Cream, TextAnchor.LowerLeft); Anchor(t.rectTransform, new Vector2(0, .5f), new Vector2(200, 330), new Vector2(900, 120), new Vector2(0, .5f));
             var names = Label(p.transform, "", sans, 30, Dim, TextAnchor.UpperLeft); names.name = "Names"; names.lineSpacing = 1.3f;
             Anchor(names.rectTransform, new Vector2(0, .5f), new Vector2(206, 240), new Vector2(300, 540), new Vector2(0, 1));

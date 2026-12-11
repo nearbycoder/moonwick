@@ -46,8 +46,7 @@ namespace MW
                 bool cast = !phone || p.bounds.SqrDistance(w) < reach2;
                 if (cast == p.casting) continue;
                 p.casting = cast; if (!cast) anyOff = true;
-                var mode = cast ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
-                foreach (var r in p.renderers) if (r) r.shadowCastingMode = mode;
+                for (int i = 0; i < p.casters.Count; i++) if (p.casters[i]) p.casters[i].shadowCastingMode = cast ? p.casterModes[i] : UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
     }
