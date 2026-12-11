@@ -6,6 +6,7 @@ namespace MW
 {
     /// A screenshot tour for checking the look: the title, then for every zone a play view from behind Wick and a wide view
     /// of the spire around him, then the moon. Flags: -mw-shots <dir> [-mw-zones 1,5,9] [-mw-node N] [-mw-quit]
+    /// (or Shots.Nodes, a list of nodes to shoot, set from an eval: tools/seqshots.sh shoots every sequence)
     public class Shots : MonoBehaviour
     {
         IEnumerator Start()
@@ -18,6 +19,12 @@ namespace MW
             if (Mode == "mechs" || Args.Has("-mw-mechs")) { yield return Mechs(dir); Done(); yield break; }
             if (Mode == "beacons" || Args.Has("-mw-beacons")) { yield return Beacons(dir); Done(); yield break; }
 
+            if (Nodes != null)
+            {
+                // a list of nodes, e.g. the first hop of every sequence (Shots.Nodes = ...; set from an eval)
+                foreach (var (i, name) in Nodes) yield return At(c.nodes[Mathf.Clamp(i, 0, c.nodes.Count - 1)], dir, name);
+                Nodes = null; Done(); yield break;
+            }
             int only = (int)Args.F("-mw-node", -1);
             if (only >= 0)
             {
@@ -76,6 +83,7 @@ namespace MW
         }
 
         public static string OutDir, Only, Mode;
+        public static System.Collections.Generic.List<(int node, string name)> Nodes;
 
         // ---------------------------------------------------------------- -mw-mechs: every hazard caught mid-telegraph
 

@@ -44,6 +44,19 @@ namespace MW
         public Mech feature;           // the zone's new mechanic
         public float difficulty;       // 0..1 base difficulty
         public float RadiusMin = 9, RadiusMax = 26;
+        public HopBias bias = new HopBias();                    // how much each kind of hop is favoured here
+        public List<Sequence> sequences = new List<Sequence>(); // the zone's signature runs of hops
+    }
+
+    /// Multipliers on the chance of each kind of hop in a zone (lift and bounce weight the junk that makes them).
+    public class HopBias { public float jump = 1, puff = 1, flt = 1, climb = 1, lift = 1, bounce = 1; }
+
+    /// A run of hops that only this zone asks for, e.g. three crumbling sugar cubes in a row. Course.cs knows how to lay
+    /// out each one by name; models lists the junk it uses.
+    public class Sequence
+    {
+        public string name; public int length; public float chance; public string[] models;
+        public Sequence(string name, int length, float chance, params string[] models) { this.name = name; this.length = length; this.chance = chance; this.models = models; }
     }
 
     public static class Zones
@@ -278,10 +291,36 @@ namespace MW
         }
 
         /// What each zone asks of you. Difficulty rises evenly from the harbour (.08) to the Starwell (.905); Course.cs
-        /// shapes it inside each beacon segment.
+        /// shapes it inside each beacon segment. Each zone also favours its own kinds of hop and has signature runs.
         static void Routes(List<Zone> z)
         {
             foreach (var zone in z) zone.difficulty = .08f + .075f * zone.index;
+            void B(int i, float jump, float puff, float flt, float climb, float lift = 1, float bounce = 1) =>
+                z[i].bias = new HopBias { jump = jump, puff = puff, flt = flt, climb = climb, lift = lift, bounce = bounce };
+            B(0, 1.4f, .6f, 0, 1.1f);                    // harbour: plain hops across the boats
+            B(1, 1f, .5f, .3f, 1.6f, 3f, 1.3f);          // rooftops: clambers, chimney lifts and sheets
+            B(2, 1.3f, .9f, .3f, .5f, 2.6f, 1);          // teatime: sugar sprints and kettle lifts
+            B(3, .7f, 1.5f, 2.2f, .5f);                  // kite orchard: the lantern carries you
+            B(4, 1f, .8f, .5f, 1.8f);                    // belfry: climbing the works
+            B(5, .9f, .8f, .5f, 2.4f);                   // library: up the shelves
+            B(6, .9f, .7f, .4f, .4f, 1, 2.2f);           // carnival: everything bounces
+            B(7, 1.5f, .6f, .9f, .4f, 1, 1.2f);          // cloudwood: soft hops that sink
+            B(8, .7f, 1.7f, .6f, 1.4f);                  // foundry: girders and puffs
+            B(9, .7f, 1.8f, 1f, .6f);                    // aurora: slides into puffs
+            B(10, .6f, 1.6f, 1.4f, .6f);                 // the dark: long lantern hops onto panes you only see late
+            B(11, .8f, 1.8f, .5f, 1.3f);                 // starwell: long rising low-gravity leaps and tall bounds
+            z[1].sequences.Add(new Sequence("chimney lift", 2, 1, "chimney"));
+            z[2].sequences.Add(new Sequence("sugar sprint", 3, 1, "sugar_cube"));
+            z[2].sequences.Add(new Sequence("chimney lift", 2, 1, "kettle"));
+            z[3].sequences.Add(new Sequence("kite chain", 3, 1, "kite_diamond", "kite_box"));
+            z[4].sequences.Add(new Sequence("gear ride", 1, 1, "gear_large"));
+            z[5].sequences.Add(new Sequence("shelf climb", 3, 1, "book_b", "book_a", "book_c"));
+            z[6].sequences.Add(new Sequence("drum line", 3, 1, "drum", "drum_small"));
+            z[7].sequences.Add(new Sequence("lily run", 3, 1, "lily_pad"));
+            z[8].sequences.Add(new Sequence("girder walk", 2, 1, "girder"));
+            z[9].sequences.Add(new Sequence("ice slide", 2, 1, "ice_b", "ice_a"));
+            z[10].sequences.Add(new Sequence("blind float", 2, 1, "mothglass_pane"));
+            z[11].sequences.Add(new Sequence("long leap", 2, 1, "star_shard", "comet_rock"));
         }
     }
 }
