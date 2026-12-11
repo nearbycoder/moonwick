@@ -338,10 +338,17 @@ namespace MW
             wedgedT = !grounded && vel.y < -5 && (transform.position - before).sqrMagnitude < 1e-6f ? wedgedT + dt : 0;
             if (wedgedT < .4f || !haveSafe) return;
             Vector3 to = safeOn ? safeOn.TransformPoint(safeAt) : safeAt;
-            Debug.Log($"MW WEDGED at {transform.position}, back to {to}");
+            // Wedged again in the same place moments later: the last footing leads straight back in, so set him down on
+            // the landing of the stop he's on instead (a spot the course was built around, clear of the junk's insides).
+            bool again = Time.time - lastUnwedgeT < 4 && (transform.position - lastUnwedgeAt).sqrMagnitude < 4;
+            lastUnwedgeT = Time.time; lastUnwedgeAt = transform.position;
+            var g = Game.I;
+            if (again && g && g.course && g.node >= 0 && g.node < g.course.nodes.Count) to = g.course.nodes[g.node].Land;
+            Debug.Log($"MW WEDGED at {transform.position}, back to {to}{(again ? " (again: the stop's landing)" : "")}");
             Unwedged++;
             Teleport(to + Vector3.up * .05f, yaw); haveSafe = true;
         }
+        float lastUnwedgeT = -99; Vector3 lastUnwedgeAt;
 
         /// Moving junk shoves Wick out of the way instead of passing through him.
         void Depenetrate(float dt)
