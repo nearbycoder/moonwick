@@ -77,7 +77,7 @@ The day ends as you climb. Every zone has its own junk, sky, music and one new w
 
 ## Change the game
 
-You need [Unity 6000.3.29f1](https://unity.com/releases/editor/archive). Open the `game` folder in Unity Hub, open `Assets/Scenes/Main.unity` and press Play. The **Moonwick > Build** menu builds each version. The world is built at runtime from code: the course is generated from a fixed seed by `World/Course.cs`, which knows exactly how far Wick can jump.
+You need [Unity 6000.3.29f1](https://unity.com/releases/editor/archive). Open the `game` folder in Unity Hub, open `Assets/Scenes/Main.unity` and press Play. The **Moonwick > Build** menu builds each version. The world is built at runtime from code: the course is generated from a fixed seed by `World/Course.cs`, which knows exactly how far Wick can jump. The editor generates it live; players load the bake of it in `Resources/course.bytes`, which every player build refreshes (**Moonwick > Bake course** does it by hand).
 
 To change a model you also need [Blender 5](https://www.blender.org/download/). Every model is a Python script:
 

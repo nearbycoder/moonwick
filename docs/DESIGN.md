@@ -68,7 +68,9 @@ Each zone has its own prop kit, sky and light, music loop and one new mechanic.
 The course is ~660 jumps. It is generated **deterministically** from a fixed seed by a level generator that knows Wick's
 jump physics, so every player gets the same hand-tuned climb. The generator places a main path, side paths with embers,
 "catch" junk below hard jumps (so falls land somewhere) and far scenery for scale. A built-in bot climbs the whole course
-with real physics to prove every jump can be made.
+with real physics to prove every jump can be made. The editor bakes what the generator laid out into
+`Resources/course.bytes`, and every player rebuilds exactly that, because the generator's physics probes come out a hair
+different on other platforms (docs/RELEASE.md, "The baked course").
 
 ## Audio (ElevenLabs)
 
